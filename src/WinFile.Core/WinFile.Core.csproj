@@ -10,4 +10,7 @@
     <PackageReference Include="Microsoft.Win32.Registry" />
     <PackageReference Include="System.IO.FileSystem.AccessControl" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="WinFile.UnitTests" />
+  </ItemGroup>
 </Project>

@@ -143,6 +143,30 @@ public sealed class DirectoryScanner
 }
 
 /// <summary>
+/// Coalesces a burst of signals into one callback, raised after the burst
+/// settles. The clock is a TimeProvider so tests drive the timing with a
+/// fake clock instead of sleeping: the debounce boundary is exact, not a
+/// race against a loaded machine.
+/// </summary>
+internal sealed class ChangeDebouncer : IDisposable
+{
+    private readonly ITimer _timer;
+    private readonly TimeSpan _interval;
+
+    public ChangeDebouncer(TimeSpan interval, Action onSettled, TimeProvider? timeProvider = null)
+    {
+        _interval = interval;
+        _timer = (timeProvider ?? TimeProvider.System).CreateTimer(
+            _ => onSettled(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>Starts (or restarts) the settle countdown.</summary>
+    public void Signal() => _timer.Change(_interval, Timeout.InfiniteTimeSpan);
+
+    public void Dispose() => _timer.Dispose();
+}
+
+/// <summary>
 /// Watches one directory and signals when the pane should refresh. The managed
 /// wfchgnot.c. With a debounce interval (the original's ChangeNotifyTime), a
 /// burst of changes raises Changed once, after the burst settles, instead of
@@ -151,12 +175,10 @@ public sealed class DirectoryScanner
 public sealed class DirectoryWatcher : IDisposable
 {
     private readonly FileSystemWatcher _watcher;
-    private readonly Timer? _debounceTimer;
-    private readonly TimeSpan _debounceInterval;
+    private readonly ChangeDebouncer? _debouncer;
 
     public DirectoryWatcher(string path, TimeSpan debounce = default)
     {
-        _debounceInterval = debounce;
         _watcher = new FileSystemWatcher(Formatting.StripLongPathPrefix(path))
         {
             NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
@@ -164,8 +186,7 @@ public sealed class DirectoryWatcher : IDisposable
         };
         if (debounce > TimeSpan.Zero)
         {
-            _debounceTimer = new Timer(_ => Changed?.Invoke(this, EventArgs.Empty), null,
-                Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            _debouncer = new ChangeDebouncer(debounce, () => Changed?.Invoke(this, EventArgs.Empty));
             _watcher.Created += OnRawChange;
             _watcher.Deleted += OnRawChange;
             _watcher.Renamed += OnRawChange;
@@ -183,12 +204,11 @@ public sealed class DirectoryWatcher : IDisposable
         _watcher.Error += OnWatcherError;
     }
 
-    private void OnRawChange(object sender, FileSystemEventArgs e) =>
-        _debounceTimer?.Change(_debounceInterval, Timeout.InfiniteTimeSpan);
+    private void OnRawChange(object sender, FileSystemEventArgs e) => _debouncer?.Signal();
 
     private void OnWatcherError(object sender, ErrorEventArgs e)
     {
-        if (_debounceTimer is not null) _debounceTimer.Change(_debounceInterval, Timeout.InfiniteTimeSpan);
+        if (_debouncer is not null) _debouncer.Signal();
         else Changed?.Invoke(this, EventArgs.Empty);
     }
 
@@ -196,7 +216,7 @@ public sealed class DirectoryWatcher : IDisposable
 
     public void Dispose()
     {
-        _debounceTimer?.Dispose();
+        _debouncer?.Dispose();
         _watcher.Dispose();
     }
 }

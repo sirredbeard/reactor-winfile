@@ -242,6 +242,7 @@ public class SettingsStoreTests : IDisposable
             MinimizeOnUse = true,
             IndexOnLaunch = true,
             SaveSettingsOnExit = false,
+            DeleteToRecycleBin = true,
             WindowX = 10, WindowY = 20, WindowWidth = 800, WindowHeight = 600,
             ToolbarButtons = ["search", "open"],
         };
@@ -266,6 +267,7 @@ public class SettingsStoreTests : IDisposable
         Assert.True(loaded.MinimizeOnUse);
         Assert.True(loaded.IndexOnLaunch);
         Assert.False(loaded.SaveSettingsOnExit);
+        Assert.True(loaded.DeleteToRecycleBin);
         Assert.Equal(10, loaded.WindowX);
         Assert.Equal(600, loaded.WindowHeight);
         Assert.Equal(["search", "open"], loaded.ToolbarButtons);

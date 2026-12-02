@@ -75,11 +75,12 @@ public sealed class FileOperations
                     throw new IOException($"Source and destination are the same: {source}");
                 if (Directory.Exists(source))
                 {
-                    if (Directory.Exists(dest))
+                    if (Directory.Exists(dest) || File.Exists(dest))
                     {
                         if (onConflict == ConflictAction.Skip) continue;
                         if (onConflict == ConflictAction.Fail) throw new IOException($"Destination already exists: {dest}");
-                        Directory.Delete(dest, recursive: true);
+                        if (Directory.Exists(dest)) Directory.Delete(dest, recursive: true);
+                        else File.Delete(dest);
                     }
                     try
                     {
@@ -95,6 +96,16 @@ public sealed class FileOperations
                         if (copied.HasFailures)
                         {
                             failures.AddRange(copied.Failures);
+                            // A failed move leaves no partial tree behind:
+                            // everything under a destination directory is a
+                            // copy of something the source still holds, so
+                            // removing it is safe and the move stays
+                            // all-or-nothing. Only a directory is cleaned
+                            // up, and only one the copy itself created: a
+                            // file at that path predates the move (the copy
+                            // failed on it), and deleting it would destroy
+                            // data the move never touched.
+                            if (Directory.Exists(dest)) Delete([dest]);
                             continue;
                         }
                         var deleted = Delete([source]);
@@ -117,10 +128,15 @@ public sealed class FileOperations
                     {
                         File.Move(source, dest);
                     }
-                    catch (IOException)
+                    catch (IOException) when (IsCrossVolume(source, dest))
                     {
-                        // Cross-volume move: copy then delete, like the original.
-                        File.Copy(source, dest, overwrite: true);
+                        // Cross-volume move: copy then delete, like the
+                        // original. Guarded to cross-volume failures only,
+                        // like the directory path above: any other I/O error
+                        // (a locked file, a transient sharing violation) is
+                        // a plain failure, not a reason to copy over the
+                        // destination and delete the source.
+                        File.Copy(source, dest, overwrite: onConflict == ConflictAction.Overwrite);
                         File.Delete(source);
                     }
                 }
@@ -134,7 +150,7 @@ public sealed class FileOperations
         return new OperationResult(done, failures);
     }
 
-    public OperationResult Delete(IReadOnlyList<string> sources, bool recursive = true)
+    public OperationResult Delete(IReadOnlyList<string> sources, bool recursive = true, bool toRecycleBin = false)
     {
         var failures = new List<OperationFailure>();
         var done = 0;
@@ -142,9 +158,16 @@ public sealed class FileOperations
         {
             try
             {
-                if (Directory.Exists(source))
+                if (toRecycleBin)
                 {
-                    ClearReadOnly(new DirectoryInfo(source));
+                    // The opt-in safety net (DeleteToRecycleBin): the shell
+                    // moves each source to the Recycle Bin instead of the
+                    // permanent delete below.
+                    new RecycleBinService().SendToRecycleBin(source);
+                }
+                else if (Directory.Exists(source))
+                {
+                    ClearReadOnly(source);
                     Directory.Delete(source, recursive);
                 }
                 else if (File.Exists(source))
@@ -159,7 +182,9 @@ public sealed class FileOperations
                 }
                 done++;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            // PlatformNotSupportedException joins the filter for the
+            // Recycle Bin path, which only exists on Windows.
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or PlatformNotSupportedException)
             {
                 failures.Add(new OperationFailure(source, ex.Message));
             }
@@ -219,9 +244,10 @@ public sealed class FileOperations
     private static void CopyOne(
         string source, string dest, ConflictAction onConflict,
         ref int done, ref long bytesDone, int totalFiles, long bytesTotal,
-        IProgress<CopyProgress>? progress, CancellationToken cancellationToken, byte[] buffer)
+        IProgress<CopyProgress>? progress, CancellationToken cancellationToken, byte[] buffer,
+        bool? isDirectory = null)
     {
-        if (Directory.Exists(source))
+        if (isDirectory ?? Directory.Exists(source))
         {
             Directory.CreateDirectory(dest);
             foreach (var child in Directory.EnumerateFileSystemEntries(source))
@@ -231,10 +257,13 @@ public sealed class FileOperations
                 // path gives out, and the measuring walk counts the same way,
                 // so progress stays honest. The link itself is not recreated.
                 var childAttributes = File.GetAttributes(child);
-                if ((childAttributes & FileAttributes.Directory) != 0 &&
+                var childIsDirectory = (childAttributes & FileAttributes.Directory) != 0;
+                if (childIsDirectory &&
                     (childAttributes & FileAttributes.ReparsePoint) != 0)
                     continue;
-                CopyOne(child, Path.Combine(dest, Path.GetFileName(child)), onConflict, ref done, ref bytesDone, totalFiles, bytesTotal, progress, cancellationToken, buffer);
+                // The attributes just read already say whether the child is
+                // a directory; pass that down instead of stat-ing it again.
+                CopyOne(child, Path.Combine(dest, Path.GetFileName(child)), onConflict, ref done, ref bytesDone, totalFiles, bytesTotal, progress, cancellationToken, buffer, childIsDirectory);
             }
             // Preserve directory timestamps after children are in place.
             Directory.SetLastWriteTimeUtc(dest, Directory.GetLastWriteTimeUtc(source));
@@ -268,16 +297,33 @@ public sealed class FileOperations
             Path.GetPathRoot(Path.GetFullPath(destination)),
             StringComparison.OrdinalIgnoreCase);
 
-    private static void ClearReadOnly(DirectoryInfo dir)
+    private static void ClearReadOnly(string root)
     {
-        try
+        // Walk on the scanner's enumeration, like every other recursive walk
+        // in this codebase, so a junction inside the tree is never followed:
+        // clearing read-only through a link would change files outside the
+        // directory being deleted. Directory.Delete itself does not follow
+        // links, and this pass must not reach further than it will.
+        var pending = new Stack<string>();
+        pending.Push(root);
+        while (pending.Count > 0)
         {
-            foreach (var file in dir.EnumerateFiles("*", SearchOption.AllDirectories))
+            var current = pending.Pop();
+            try
             {
-                try { file.Attributes &= ~FileAttributes.ReadOnly; } catch { }
+                foreach (var entry in DirectoryScanner.EnumerateEntries(current))
+                {
+                    if (entry.IsDirectory)
+                    {
+                        if (!entry.IsReparsePoint) pending.Push(entry.FullPath);
+                        continue;
+                    }
+                    try { File.SetAttributes(entry.FullPath, File.GetAttributes(entry.FullPath) & ~FileAttributes.ReadOnly); }
+                    catch { }
+                }
             }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
         }
-        catch (UnauthorizedAccessException) { }
     }
 }
 

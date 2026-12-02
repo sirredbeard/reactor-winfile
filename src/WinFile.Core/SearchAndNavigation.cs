@@ -19,34 +19,42 @@ public sealed class SearchService
 
         // Walk directory by directory on the scanner's find-data enumeration.
         // Entries arrive with size and times attached, so a search over a big
-        // tree costs no per-file stat, and a directory that cannot be read is
-        // skipped instead of ending the search: enumeration here is tolerant
-        // by construction (the previous lazy EnumerateFiles fallback could
-        // never catch the errors it was written for, because they surface
-        // during enumeration, outside its try block).
+        // tree costs no per-file stat. Each directory's enumeration sits
+        // inside the try, so a directory that cannot be read, or that
+        // vanishes between being queued and being read, is skipped instead
+        // of ending the search (the previous lazy EnumerateFiles version
+        // could never catch these errors: they surface during enumeration,
+        // outside its try block).
         var pending = new Stack<string>();
         pending.Push(root);
         while (pending.Count > 0)
         {
             cancellationToken.ThrowIfCancellationRequested();
             var current = pending.Pop();
-            foreach (var entry in DirectoryScanner.EnumerateEntries(current))
+            try
             {
-                // Per entry, not per directory: one directory can hold more
-                // files than the whole rest of the tree.
-                cancellationToken.ThrowIfCancellationRequested();
-                if (entry.IsDirectory)
+                foreach (var entry in DirectoryScanner.EnumerateEntries(current))
                 {
-                    // Never descend into a directory link. A junction that
-                    // points at an ancestor (the Application Data junction in
-                    // every Windows profile) would loop the search until the
-                    // path gives out.
-                    if (criteria.IncludeSubdirectories && !entry.IsReparsePoint) pending.Push(entry.FullPath);
-                    continue;
+                    // Per entry, not per directory: one directory can hold more
+                    // files than the whole rest of the tree.
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (entry.IsDirectory)
+                    {
+                        // Never descend into a directory link. A junction that
+                        // points at an ancestor (the Application Data junction in
+                        // every Windows profile) would loop the search until the
+                        // path gives out.
+                        if (criteria.IncludeSubdirectories && !entry.IsReparsePoint) pending.Push(entry.FullPath);
+                        continue;
+                    }
+                    if (!FileTypeFilter.Matches(entry.Name, patterns)) continue;
+                    if (criteria.ModifiedAfterUtc is { } after && entry.LastWriteTimeUtc <= after) continue;
+                    results.Add(entry);
                 }
-                if (!FileTypeFilter.Matches(entry.Name, patterns)) continue;
-                if (criteria.ModifiedAfterUtc is { } after && entry.LastWriteTimeUtc <= after) continue;
-                results.Add(entry);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // Unreadable or vanished mid-search: skip the directory.
             }
         }
 

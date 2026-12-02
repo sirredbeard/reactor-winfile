@@ -358,6 +358,7 @@ public sealed class WinFileApp : Component
                 ToggleMenuItem("Create Goto Index on Launch", s.IndexOnLaunch, v => act(() => { s.IndexOnLaunch = v; if (v) _model.EnsureGotoIndex(); })),
                 ToggleMenuItem("Save Settings on Exit", s.SaveSettingsOnExit, v => act(() => s.SaveSettingsOnExit = v)),
                 ToggleMenuItem("Scroll Tree on Expand", s.ScrollOnExpand, v => act(() => s.ScrollOnExpand = v)),
+                ToggleMenuItem("Delete to Recycle Bin", s.DeleteToRecycleBin, v => act(() => s.DeleteToRecycleBin = v)),
                 ToggleMenuItem("Show Hidden and System Files", s.ShowHiddenAndSystem, v => act(() => { s.ShowHiddenAndSystem = v; _model.Refresh(); })),
                 MenuSeparator(),
                 MenuItem("Save Settings Now", () => act(() => _model.SaveSettings()))),
@@ -652,7 +653,7 @@ public sealed class WinFileApp : Component
         var reason = SelectionService.DeleteConfirmationFor(entries, _model.Settings.Confirmations);
         if (reason == DeleteConfirmReason.None)
         {
-            _model.Report(_model.Ops.Delete(paths), "Delete");
+            _model.Report(_model.Ops.Delete(paths, toRecycleBin: _model.Settings.DeleteToRecycleBin), "Delete");
             return;
         }
         var body = reason switch
@@ -665,7 +666,7 @@ public sealed class WinFileApp : Component
                 ? $"Delete {Path.GetFileName(paths[0])}?"
                 : $"Delete {paths.Count} objects?",
         };
-        _model.OpenConfirm("Delete", body, () => _model.Report(_model.Ops.Delete(paths), "Delete"));
+        _model.OpenConfirm("Delete", body, () => _model.Report(_model.Ops.Delete(paths, toRecycleBin: _model.Settings.DeleteToRecycleBin), "Delete"));
     }
 
     private void ExecuteDeselect()

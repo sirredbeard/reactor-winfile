@@ -13,7 +13,11 @@ public sealed class GotoIndex
     public GotoIndex(string punctuation = "-_") => _punctuation = punctuation;
 
     public int Count => _entries.Count;
-    public IReadOnlyList<string> AllPaths => _entries.Select(e => e.Path).ToList();
+
+    private List<string>? _allPaths;
+
+    /// <summary>Every indexed path. Materialized once and cached: callers can ask per keystroke over tens of thousands of entries.</summary>
+    public IReadOnlyList<string> AllPaths => _allPaths ??= _entries.Select(e => e.Path).ToList();
 
     public void Add(string directoryPath)
     {
@@ -21,6 +25,7 @@ public sealed class GotoIndex
         // index over a full drive quadratic in the directory count.
         if (!_seen.Add(directoryPath)) return;
         _entries.Add((directoryPath, SplitWords(directoryPath)));
+        _allPaths = null;
     }
 
     public void AddRange(IEnumerable<string> paths)

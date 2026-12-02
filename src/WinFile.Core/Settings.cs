@@ -227,6 +227,7 @@ public sealed class SettingsStore
         // Settings only this app has. The original ignores keys it does not know.
         s.IncludeFilter = ini.Get(SettingsSection, "IncludeFilter", s.IncludeFilter);
         s.ShowHiddenAndSystem = ini.GetBool(SettingsSection, "ShowHiddenAndSystem", s.ShowHiddenAndSystem);
+        s.DeleteToRecycleBin = ini.GetBool(SettingsSection, "DeleteToRecycleBin", s.DeleteToRecycleBin);
         s.LastDirectory = ini.Get(SettingsSection, "LastDirectory", s.LastDirectory);
         s.SplitPosition = ini.GetDouble(SettingsSection, "SplitPosition", s.SplitPosition);
         if (Enum.TryParse<SortMode>(ini.Get(SettingsSection, "Sort", string.Empty), out var sort)) s.Sort = sort;
@@ -339,6 +340,7 @@ public sealed class SettingsStore
 
         ini.Set(SettingsSection, "IncludeFilter", s.IncludeFilter);
         ini.SetBool(SettingsSection, "ShowHiddenAndSystem", s.ShowHiddenAndSystem);
+        ini.SetBool(SettingsSection, "DeleteToRecycleBin", s.DeleteToRecycleBin);
         ini.Set(SettingsSection, "LastDirectory", s.LastDirectory);
         ini.Set(SettingsSection, "SplitPosition", s.SplitPosition.ToString(CultureInfo.InvariantCulture));
         ini.Set(SettingsSection, "Sort", s.Sort.ToString());

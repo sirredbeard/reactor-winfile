@@ -15,7 +15,7 @@ Every row names a feature of the original WinFile (the enhanced master branch of
 | Copy to Clipboard (Ctrl+C) | App menu. Core: `ClipboardModel.Copy` |
 | Cut to Clipboard (Ctrl+X) | App menu. Core: `ClipboardModel.Cut`. Paste after cut moves and clears |
 | Paste (Ctrl+V) | App menu. Core: `ClipboardModel.Paste`. Same-directory copies get `- Copy` |
-| Delete (Del) | App menu. Core: `FileOperations.Delete`. Recycle Bin path: `RecycleBinService` |
+| Delete (Del) | App menu. Core: `FileOperations.Delete` — permanent, like the original. The app-only `DeleteToRecycleBin` setting (Options menu, off by default) routes deletes through `RecycleBinService` instead; CLI: `del <path> --recycle` |
 | Rename (F2) | App dialog. Core: `FileOperations.Rename`. CLI: `rename` |
 | Properties (Alt+Enter) | App dialog with attribute editing; with several objects selected the flags apply to all of them, the original's group attributes path. Core: `AttributesService` |
 | Compress / Uncompress | App menu. Core: `CompressionService` through compact.exe |
@@ -82,7 +82,7 @@ Settings live in the original's layout, so one Winfile.ini serves both programs:
 
 ## Behavior details worth naming
 
-- Long paths: the manifest declares longPathAware and `Formatting.ToLongPath` applies the `\\?\` form past 260 characters. The original handled paths up to 1024 characters the same way.
+- Long paths: the manifest declares longPathAware, and `Formatting.ToLongPath` in Core produces the `\\?\` form past 260 characters, but file operations do not route through it yet — on a machine without the LongPathsEnabled system setting, a path past 260 characters can still fail. The original handled paths up to 1024 characters.
 - Ctrl+C in a pane copies the selection to the clipboard model. It does not change drives. That was an explicit fix in the enhanced original.
 - Ctrl+Enter opens as administrator through the runas verb.
 - OLE drag and drop in the original maps to clipboard copy, cut, and paste here, plus the link modifiers: Ctrl+Shift for a symlink, Ctrl+Shift+Alt for a hard link or junction.
@@ -92,4 +92,5 @@ Settings live in the original's layout, so one Winfile.ini serves both programs:
 - Directory watching honors `ChangeNotifyTime` (default 3000 ms): a burst of changes refreshes the pane once, after the burst settles, instead of once per file.
 - The goto index dedupes through a hash set. Building it over a full drive is linear in the directory count, not quadratic.
 - Recursive walks (search, the goto index, copy, and directory size) do not follow directory links. A junction that points at an ancestor, the Application Data junction in every Windows profile is the common one, would otherwise loop each walk until the path gives out. A copied tree skips a nested junction instead of copying through it, and the link is not recreated at the destination.
-- A directory move across volumes copies the tree and deletes the source, the same fallback a file move uses. `Directory.Move` alone refuses to cross volumes.
+- A directory move across volumes copies the tree and deletes the source, the same fallback a file move uses. `Directory.Move` alone refuses to cross volumes. If the copy fails partway, the partial copy at the destination is removed again, so a failed move leaves the tree only where it started.
+- File operations run synchronously in the app, by design: the goal is operations fast enough that progress and cancellation are unnecessary — the walks above exist to keep them that way. Core's copy still reports progress and accepts a cancellation token for callers that want them; whether a very large operation should move off the UI thread is an open question, revisited if real use ever makes an operation feel slow.

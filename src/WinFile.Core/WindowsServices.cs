@@ -151,7 +151,7 @@ public sealed class DiskService
 }
 
 /// <summary>Network drive connections. The modern tree also reaches UNC paths directly, like the enhanced WinFile.</summary>
-public sealed class NetworkDriveService
+public sealed partial class NetworkDriveService
 {
     public IReadOnlyList<string> GetMappedDrives() =>
         DriveInfo.GetDrives()
@@ -190,19 +190,22 @@ public sealed class NetworkDriveService
         public int ResourceType;
         public int DisplayType;
         public int Usage;
-        public string LocalName;
-        public string RemoteName;
-        public string Comment;
-        public string Provider;
+        [MarshalAs(UnmanagedType.LPWStr)] public string LocalName;
+        [MarshalAs(UnmanagedType.LPWStr)] public string RemoteName;
+        [MarshalAs(UnmanagedType.LPWStr)] public string Comment;
+        [MarshalAs(UnmanagedType.LPWStr)] public string Provider;
     }
 
-    private static class NetworkNative
+    private static partial class NetworkNative
     {
+        // DllImport, not LibraryImport: the source generator cannot marshal
+        // a struct with string fields (SYSLIB1051), and hand-writing the
+        // marshalling for this one call is not worth the risk.
         [DllImport("mpr.dll", CharSet = CharSet.Unicode, SetLastError = true)]
         public static extern int WNetAddConnection2(ref NetResource netResource, string? password, string? userName, int flags);
 
-        [DllImport("mpr.dll", CharSet = CharSet.Unicode, SetLastError = true)]
-        public static extern int WNetCancelConnection2(string name, int flags, bool force);
+        [LibraryImport("mpr.dll", EntryPoint = "WNetCancelConnection2W", SetLastError = true, StringMarshalling = StringMarshalling.Utf16)]
+        public static partial int WNetCancelConnection2(string name, int flags, [MarshalAs(UnmanagedType.Bool)] bool force);
     }
 }
 
@@ -294,7 +297,7 @@ public sealed class RecycleBinService
         {
             WFunc = 0x0003, // FO_DELETE
             PFrom = from,
-            Flags = 0x0040 | 0x0010 | 0x0004, // ALLOWUNDO | NOCONFIRMATION | SILENT is not set on purpose
+            Flags = 0x0040 | 0x0010, // ALLOWUNDO | NOCONFIRMATION (SILENT deliberately not set: a large recycle shows its progress)
         };
         var result = ShellNative.SHFileOperation(ref op);
         if (result != 0) throw new IOException($"Recycle Bin operation failed: {result}");
@@ -308,13 +311,15 @@ public sealed class RecycleBinService
         [MarshalAs(UnmanagedType.LPWStr)] public string PFrom;
         [MarshalAs(UnmanagedType.LPWStr)] public string? PTo;
         public ushort Flags;
-        public bool AnyOperationsAborted;
+        [MarshalAs(UnmanagedType.Bool)] public bool AnyOperationsAborted;
         public IntPtr NameMappings;
         [MarshalAs(UnmanagedType.LPWStr)] public string? ProgressTitle;
     }
 
     private static class ShellNative
     {
+        // DllImport for the same reason as WNetAddConnection2 above: the
+        // LibraryImport generator cannot marshal ShFileOpStruct (SYSLIB1051).
         [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
         public static extern int SHFileOperation(ref ShFileOpStruct op);
     }

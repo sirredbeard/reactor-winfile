@@ -18,6 +18,34 @@ public class FileOperationsTests
     }
 
     [Fact]
+    public void MoveLockedFileOnSameVolumeFailsWithoutCopying()
+    {
+        using var t = new TestDir();
+        var source = t.File("locked.txt", "data");
+        var destDir = t.Dir("dest");
+        // Shared for reading but not for deletion, so the rename fails. The
+        // cross-volume fallback must not engage on the same volume: it
+        // would copy the file and report a failure only after duplicating
+        // it at the destination.
+        using var hold = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read);
+        var result = new FileOperations().Move([source], destDir);
+        Assert.True(result.HasFailures);
+        Assert.True(File.Exists(source));
+        Assert.False(File.Exists(Path.Combine(destDir, "locked.txt")), "no fallback copy on a same-volume failure");
+    }
+
+    [Fact]
+    public void DeleteToRecycleBinRemovesTheSource()
+    {
+        if (!OperatingSystem.IsWindows()) return; // the Recycle Bin is a Windows feature
+        using var t = new TestDir();
+        var source = t.File("recycle-me.txt", "data");
+        var result = new FileOperations().Delete([source], toRecycleBin: true);
+        Assert.False(result.HasFailures);
+        Assert.False(File.Exists(source), "recycled: gone from its folder, recoverable from the Recycle Bin");
+    }
+
+    [Fact]
     public void CopyDirectoryRecurses()
     {
         using var t = new TestDir();
@@ -43,22 +71,26 @@ public class FileOperationsTests
         Assert.Equal("v1", File.ReadAllText(source));
     }
 
+    // An IProgress that records inline instead of posting the way
+    // Progress<T> does: Copy is synchronous, so once it returns, every
+    // report has landed. No polling, no racing the thread pool.
+    private sealed class RecordingProgress : IProgress<CopyProgress>
+    {
+        public CopyProgress? Last { get; private set; }
+        public void Report(CopyProgress value) => Last = value;
+    }
+
     [Fact]
     public void CopyReportsProgress()
     {
         using var t = new TestDir();
         var source = t.File("big.bin", new string('x', 10000));
         var destDir = t.Dir("dest");
-        CopyProgress? last = null;
-        var progress = new Progress<CopyProgress>(p => last = p);
+        var progress = new RecordingProgress();
         new FileOperations().Copy([source], destDir, progress: progress);
-        // Progress<T> posts asynchronously, to the thread pool when there is
-        // no synchronization context. On a loaded CI runner that post can lag
-        // well past a second, so the poll window is five seconds, not one.
-        for (var i = 0; i < 250 && last is null; i++) Thread.Sleep(20);
-        Assert.NotNull(last);
-        Assert.Equal(1, last!.FilesTotal);
-        Assert.Equal(10000, last.BytesTotal);
+        Assert.NotNull(progress.Last);
+        Assert.Equal(1, progress.Last!.FilesTotal);
+        Assert.Equal(10000, progress.Last.BytesTotal);
     }
 
     [Fact]
@@ -647,5 +679,116 @@ public class JunctionWalkTests
         {
             try { Directory.Delete(staging, recursive: true); } catch { }
         }
+    }
+
+    // A destination directory on a different fixed volume, or null on a
+    // one-volume machine, where the cross-volume tests have nothing to do.
+    private static (string Staging, string DestDir)? OtherVolumeStaging(TestDir t)
+    {
+        var sourceRoot = Path.GetPathRoot(t.Root)!;
+        var other = DriveInfo.GetDrives()
+            .FirstOrDefault(d => d.IsReady && d.DriveType == DriveType.Fixed &&
+                !string.Equals(d.RootDirectory.FullName, sourceRoot, StringComparison.OrdinalIgnoreCase));
+        if (other is null) return null;
+        var staging = Path.Combine(other.RootDirectory.FullName, "winfile-xvol-" + Guid.NewGuid().ToString("N"));
+        var destDir = Path.Combine(staging, "dest");
+        Directory.CreateDirectory(destDir);
+        return (staging, destDir);
+    }
+
+    [Fact]
+    public void CrossVolumeMoveReportsDeleteFailureAndKeepsBothTrees()
+    {
+        using var t = new TestDir();
+        if (OtherVolumeStaging(t) is not { } staging) return;
+        try
+        {
+            var locked = t.File("tree/locked.txt", "locked");
+            t.File("tree/free.txt", "free");
+            var source = Path.Combine(t.Root, "tree");
+            // Shared for reading, so the copy can read the file, but not
+            // shared for deletion, so removing the source tree fails.
+            using var hold = new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.Read);
+            var result = new FileOperations().Move([source], staging.DestDir);
+            Assert.True(result.HasFailures);
+            Assert.True(Directory.Exists(source), "a failed delete leaves the source in place");
+            Assert.Equal("locked", File.ReadAllText(Path.Combine(staging.DestDir, "tree", "locked.txt")));
+        }
+        finally
+        {
+            try { Directory.Delete(staging.Staging, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void CrossVolumeMoveCopyFailureLeavesNoPartialTree()
+    {
+        using var t = new TestDir();
+        if (OtherVolumeStaging(t) is not { } staging) return;
+        try
+        {
+            var locked = t.File("tree/locked.txt", "locked");
+            t.File("tree/free.txt", "free");
+            var source = Path.Combine(t.Root, "tree");
+            // Not shared at all: the copy cannot even read this file.
+            using var hold = new FileStream(locked, FileMode.Open, FileAccess.Read, FileShare.None);
+            var result = new FileOperations().Move([source], staging.DestDir);
+            Assert.True(result.HasFailures);
+            Assert.True(Directory.Exists(source), "a failed copy leaves the source in place");
+            Assert.False(Directory.Exists(Path.Combine(staging.DestDir, "tree")),
+                "a failed copy is cleaned up, not left half-moved");
+        }
+        finally
+        {
+            try { Directory.Delete(staging.Staging, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void CrossVolumeMoveOntoSameNamedFileLeavesItAlone()
+    {
+        using var t = new TestDir();
+        if (OtherVolumeStaging(t) is not { } staging) return;
+        try
+        {
+            // The destination holds a FILE with the directory's name. The
+            // move must fail on the conflict, and the failed-copy cleanup
+            // must not delete that file: the copy never created it. (A
+            // review caught the cleanup deleting it, destroying data the
+            // move never touched.)
+            t.File("tree/a.txt", "payload");
+            var source = Path.Combine(t.Root, "tree");
+            var destFile = Path.Combine(staging.DestDir, "tree");
+            File.WriteAllText(destFile, "pre-existing");
+
+            var result = new FileOperations().Move([source], staging.DestDir, ConflictAction.Fail);
+
+            Assert.True(result.HasFailures);
+            Assert.True(Directory.Exists(source), "a failed move leaves the source in place");
+            Assert.Equal("pre-existing", File.ReadAllText(destFile));
+        }
+        finally
+        {
+            try { Directory.Delete(staging.Staging, recursive: true); } catch { }
+        }
+    }
+
+    [Fact]
+    public void CopyCopiesAFileSymlinksContents()
+    {
+        using var t = new TestDir();
+        var target = t.File("tree/real.txt", "contents");
+        var link = Path.Combine(t.Root, "tree", "link.txt");
+        try { File.CreateSymbolicLink(link, target); }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            return; // this host cannot create symlinks; nothing to verify
+        }
+        var destDir = t.Dir("dest");
+        var result = new FileOperations().Copy([Path.Combine(t.Root, "tree")], destDir);
+        Assert.False(result.HasFailures);
+        var copied = Path.Combine(destDir, "tree", "link.txt");
+        Assert.Equal("contents", File.ReadAllText(copied));
+        Assert.Equal(0, (int)(File.GetAttributes(copied) & FileAttributes.ReparsePoint));
     }
 }

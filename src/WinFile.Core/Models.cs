@@ -215,6 +215,8 @@ public sealed class WinFileSettings
     public bool NewWindowOnConnect { get; set; }
     /// <summary>The original's IndexHiddenSystem: include hidden and system directories in the goto index.</summary>
     public bool IndexHiddenSystem { get; set; }
+    /// <summary>App-only option: send deletes to the Recycle Bin instead of deleting permanently. Off by default — Delete deletes, like the original; this is the opt-in safety net.</summary>
+    public bool DeleteToRecycleBin { get; set; }
     /// <summary>The original's LowerCase display attribute. Display only: names on disk never change case.</summary>
     public LowerCaseMode LowerCase { get; set; } = LowerCaseMode.Off;
     public SortMode Sort { get; set; } = SortMode.Name;

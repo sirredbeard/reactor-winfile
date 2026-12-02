@@ -149,8 +149,8 @@ public static class WinFileCli
 
     private static int Delete(string[] args, TextWriter error)
     {
-        if (args.Length < 1) { error.WriteLine("error: expected <path>"); return 2; }
-        var result = new FileOperations().Delete([args[0]]);
+        if (args.Length < 1) { error.WriteLine("error: expected <path> [--recycle]"); return 2; }
+        var result = new FileOperations().Delete([args[0]], toRecycleBin: args.Length > 1 && args[1] == "--recycle");
         foreach (var failure in result.Failures) error.WriteLine($"error: {failure.SourcePath}: {failure.Message}");
         return result.HasFailures ? 1 : 0;
     }
