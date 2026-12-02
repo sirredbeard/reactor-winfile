@@ -37,7 +37,11 @@ public sealed class SearchService
                 cancellationToken.ThrowIfCancellationRequested();
                 if (entry.IsDirectory)
                 {
-                    if (criteria.IncludeSubdirectories) pending.Push(entry.FullPath);
+                    // Never descend into a directory link. A junction that
+                    // points at an ancestor (the Application Data junction in
+                    // every Windows profile) would loop the search until the
+                    // path gives out.
+                    if (criteria.IncludeSubdirectories && !entry.IsReparsePoint) pending.Push(entry.FullPath);
                     continue;
                 }
                 if (!FileTypeFilter.Matches(entry.Name, patterns)) continue;

@@ -91,18 +91,54 @@ public sealed class DirectoryScanner
         }
     }
 
-    public long GetDirectorySize(string path)
+    public long GetDirectorySize(string path) => MeasureTree(path).Bytes;
+
+    /// <summary>
+    /// Counts the files under a path and sums their sizes in one walk over the
+    /// find-data enumeration. Directory links are not followed: a junction that
+    /// points at an ancestor (the Application Data junction in every Windows
+    /// profile) would otherwise loop the walk until the path gives out.
+    /// Directories that cannot be read are skipped, so a partial total comes
+    /// back instead of an exception. A file path measures as itself.
+    /// </summary>
+    internal static (int Files, long Bytes) MeasureTree(string path)
     {
-        long total = 0;
-        try
+        var clean = Formatting.StripLongPathPrefix(path);
+        if (File.Exists(clean))
         {
-            foreach (var file in new DirectoryInfo(path).EnumerateFiles("*", SearchOption.AllDirectories))
+            try { return (1, new FileInfo(clean).Length); }
+            catch { return (0, 0); }
+        }
+        if (!Directory.Exists(clean)) return (0, 0);
+        var files = 0;
+        long bytes = 0;
+        var pending = new Stack<string>();
+        pending.Push(clean);
+        while (pending.Count > 0)
+        {
+            var current = pending.Pop();
+            try
             {
-                try { total += file.Length; } catch { /* skip files that vanish mid-scan */ }
+                foreach (var entry in EnumerateEntries(current))
+                {
+                    if (entry.IsDirectory)
+                    {
+                        if (!entry.IsReparsePoint) pending.Push(entry.FullPath);
+                    }
+                    else
+                    {
+                        files++;
+                        bytes += entry.Size;
+                    }
+                }
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                // A directory that vanishes or refuses mid-walk costs its
+                // subtree, not the whole measurement.
             }
         }
-        catch (UnauthorizedAccessException) { /* partial totals are fine for a properties dialog */ }
-        return total;
+        return (files, bytes);
     }
 }
 
@@ -142,10 +178,19 @@ public sealed class DirectoryWatcher : IDisposable
             _watcher.Renamed += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
             _watcher.Changed += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
         }
+        // An internal buffer overflow stops the watcher from reporting. Treat
+        // it as a change so the pane refreshes once instead of going stale.
+        _watcher.Error += OnWatcherError;
     }
 
     private void OnRawChange(object sender, FileSystemEventArgs e) =>
         _debounceTimer?.Change(_debounceInterval, Timeout.InfiniteTimeSpan);
+
+    private void OnWatcherError(object sender, ErrorEventArgs e)
+    {
+        if (_debounceTimer is not null) _debounceTimer.Change(_debounceInterval, Timeout.InfiniteTimeSpan);
+        else Changed?.Invoke(this, EventArgs.Empty);
+    }
 
     public event EventHandler? Changed;
 

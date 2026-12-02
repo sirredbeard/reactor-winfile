@@ -37,6 +37,25 @@ public class CliEndToEndTests
         Assert.Contains("unknown command", result.Err);
     }
 
+    [Theory]
+    [InlineData("mkdir")]
+    [InlineData("mkfile")]
+    [InlineData("open")]
+    [InlineData("print")]
+    [InlineData("run")]
+    [InlineData("link")]
+    [InlineData("hardlink")]
+    [InlineData("junction")]
+    public void MissingArgumentIsAUsageErrorNotACrash(string verb)
+    {
+        // These verbs indexed their first argument without checking, so a
+        // bare "winfile mkdir" died with an unhandled IndexOutOfRangeException
+        // instead of the usage error every other verb returns.
+        var result = RunCli(verb);
+        Assert.Equal(2, result.Exit);
+        Assert.Contains("error", result.Err);
+    }
+
     [Fact]
     public void FullFileManagementScenario()
     {

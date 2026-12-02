@@ -52,8 +52,10 @@ public class FileOperationsTests
         CopyProgress? last = null;
         var progress = new Progress<CopyProgress>(p => last = p);
         new FileOperations().Copy([source], destDir, progress: progress);
-        // Progress<T> posts asynchronously; poll briefly.
-        for (var i = 0; i < 50 && last is null; i++) Thread.Sleep(20);
+        // Progress<T> posts asynchronously, to the thread pool when there is
+        // no synchronization context. On a loaded CI runner that post can lag
+        // well past a second, so the poll window is five seconds, not one.
+        for (var i = 0; i < 250 && last is null; i++) Thread.Sleep(20);
         Assert.NotNull(last);
         Assert.Equal(1, last!.FilesTotal);
         Assert.Equal(10000, last.BytesTotal);
@@ -422,10 +424,14 @@ public class WatcherDebounceTests
         using var t = new TestDir();
         using var watcher = new DirectoryWatcher(t.Root, TimeSpan.FromMilliseconds(400));
         var count = 0;
-        watcher.Changed += (_, _) => Interlocked.Increment(ref count);
+        using var first = new ManualResetEventSlim();
+        watcher.Changed += (_, _) => { Interlocked.Increment(ref count); first.Set(); };
         for (var i = 0; i < 8; i++) t.File($"f{i}.txt");
-        // The burst settles, then exactly one notification should land.
-        Thread.Sleep(TimeSpan.FromMilliseconds(1800));
+        // The burst settles into exactly one notification. Wait for it with a
+        // real timeout instead of a fixed sleep (a loaded runner delivers the
+        // timer callback late), then confirm no second notification follows.
+        Assert.True(first.Wait(TimeSpan.FromSeconds(10)), "the burst should raise one notification");
+        Thread.Sleep(TimeSpan.FromMilliseconds(1200));
         Assert.Equal(1, count);
     }
 }
@@ -548,5 +554,98 @@ public class DeleteConfirmationTests
     {
         Assert.Equal(DeleteConfirmReason.None,
             SelectionService.DeleteConfirmationFor([], ConfirmationSettings.Default));
+    }
+}
+
+/// <summary>
+/// Directory links inside a walked tree. A junction that points at an ancestor
+/// (the Application Data junction sits in every Windows profile) must not be
+/// followed by search, the goto index, copy, or a size measurement, or each of
+/// them loops until the path gives out. Junctions are a Windows feature, so
+/// these tests return early anywhere else.
+/// </summary>
+public class JunctionWalkTests
+{
+    // Builds root/tree with one real file and tree/loop, a junction back at
+    // tree itself: following the link never ends. Returns the tree path, or
+    // null off Windows, where junctions do not exist.
+    private static string? MakeCycleTree(TestDir t)
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        t.File("tree/real/inside.txt", "contents");
+        var tree = Path.Combine(t.Root, "tree");
+        LinkService.CreateJunction(Path.Combine(tree, "loop"), tree);
+        Assert.True(LinkService.IsJunction(Path.Combine(tree, "loop")));
+        return tree;
+    }
+
+    [Fact]
+    public void SearchDoesNotFollowAJunctionCycle()
+    {
+        using var t = new TestDir();
+        if (MakeCycleTree(t) is not { } tree) return;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var results = new SearchService().Search(new SearchCriteria(tree, "inside.txt"), timeout.Token);
+        Assert.Single(results);
+        Assert.Equal("inside.txt", results[0].Name);
+    }
+
+    [Fact]
+    public void GotoIndexDoesNotFollowAJunctionCycle()
+    {
+        using var t = new TestDir();
+        if (MakeCycleTree(t) is not { } tree) return;
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var index = GotoIndex.BuildFromRoots([tree], cancellationToken: timeout.Token);
+        Assert.Contains(index.AllPaths, p => p.EndsWith("real"));
+        Assert.DoesNotContain(index.AllPaths, p => p.Contains("loop" + Path.DirectorySeparatorChar + "loop"));
+    }
+
+    [Fact]
+    public void CopySkipsANestedJunctionDirectory()
+    {
+        using var t = new TestDir();
+        if (MakeCycleTree(t) is not { } tree) return;
+        var destDir = t.Dir("out");
+        var result = new FileOperations().Copy([tree], destDir);
+        Assert.False(result.HasFailures);
+        var copiedTree = Path.Combine(destDir, "tree");
+        Assert.Equal("contents", File.ReadAllText(Path.Combine(copiedTree, "real", "inside.txt")));
+        Assert.False(Directory.Exists(Path.Combine(copiedTree, "loop")), "the nested junction is not followed or recreated");
+    }
+
+    [Fact]
+    public void DirectorySizeDoesNotFollowAJunctionCycle()
+    {
+        using var t = new TestDir();
+        if (MakeCycleTree(t) is not { } tree) return;
+        Assert.Equal(8, new DirectoryScanner().GetDirectorySize(tree));
+    }
+
+    [Fact]
+    public void MoveDirectoryAcrossVolumesCopiesAndDeletes()
+    {
+        using var t = new TestDir();
+        var sourceRoot = Path.GetPathRoot(t.Root)!;
+        var other = DriveInfo.GetDrives()
+            .FirstOrDefault(d => d.IsReady && d.DriveType == DriveType.Fixed &&
+                !string.Equals(d.RootDirectory.FullName, sourceRoot, StringComparison.OrdinalIgnoreCase));
+        if (other is null) return; // one-volume machine: nothing to cross to
+        var staging = Path.Combine(other.RootDirectory.FullName, "winfile-xvol-" + Guid.NewGuid().ToString("N"));
+        var destDir = Path.Combine(staging, "dest");
+        Directory.CreateDirectory(destDir);
+        try
+        {
+            t.File("tree/sub/deep.txt", "deep");
+            var source = Path.Combine(t.Root, "tree");
+            var result = new FileOperations().Move([source], destDir);
+            Assert.False(result.HasFailures);
+            Assert.False(Directory.Exists(source), "cross-volume move removes the source");
+            Assert.Equal("deep", File.ReadAllText(Path.Combine(destDir, "tree", "sub", "deep.txt")));
+        }
+        finally
+        {
+            try { Directory.Delete(staging, recursive: true); } catch { }
+        }
     }
 }

@@ -66,19 +66,17 @@ public sealed class GotoIndex
             catch { continue; }
             foreach (var dir in dirs)
             {
+                FileAttributes attrs;
+                try { attrs = File.GetAttributes(dir); }
+                catch { continue; }
                 // The original's IndexHiddenSystem setting governs whether
                 // hidden and system directories enter the index.
-                if (!includeHiddenSystem)
-                {
-                    try
-                    {
-                        var attrs = File.GetAttributes(dir);
-                        if ((attrs & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
-                    }
-                    catch { continue; }
-                }
+                if (!includeHiddenSystem && (attrs & (FileAttributes.Hidden | FileAttributes.System)) != 0) continue;
                 index.Add(dir);
-                pending.Push(dir);
+                // A directory link is indexed but not walked through: a
+                // junction that points at an ancestor would loop the walk
+                // until the path gives out.
+                if ((attrs & FileAttributes.ReparsePoint) == 0) pending.Push(dir);
             }
         }
     }

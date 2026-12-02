@@ -22,10 +22,21 @@ public sealed class FileOperations
     {
         Directory.CreateDirectory(destinationDirectory);
         var failures = new List<OperationFailure>();
-        var totalFiles = sources.Sum(CountFiles);
-        long bytesTotal = sources.Sum(CountBytes);
+        // One measuring walk per source. The two walks this replaces (a count
+        // pass and a bytes pass, the second with a FileInfo per file) made a
+        // large copy pay for three full traversals before the first byte moved.
+        var totalFiles = 0;
+        long bytesTotal = 0;
+        foreach (var source in sources)
+        {
+            var measured = DirectoryScanner.MeasureTree(source);
+            totalFiles += measured.Files;
+            bytesTotal += measured.Bytes;
+        }
         var done = 0;
         long bytesDone = 0;
+        // One stream buffer for the whole operation, not one per file.
+        var buffer = new byte[1_048_576];
 
         foreach (var source in sources)
         {
@@ -35,7 +46,7 @@ public sealed class FileOperations
                 var dest = Path.Combine(destinationDirectory, Path.GetFileName(source.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)));
                 if (SamePath(source, dest))
                     dest = DuplicateName(source);
-                CopyOne(source, dest, onConflict, ref done, ref bytesDone, totalFiles, bytesTotal, progress, cancellationToken);
+                CopyOne(source, dest, onConflict, ref done, ref bytesDone, totalFiles, bytesTotal, progress, cancellationToken, buffer);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -70,7 +81,29 @@ public sealed class FileOperations
                         if (onConflict == ConflictAction.Fail) throw new IOException($"Destination already exists: {dest}");
                         Directory.Delete(dest, recursive: true);
                     }
-                    Directory.Move(source, dest);
+                    try
+                    {
+                        Directory.Move(source, dest);
+                    }
+                    catch (IOException) when (IsCrossVolume(source, dest))
+                    {
+                        // Cross-volume move: copy the tree, then delete the
+                        // source, like the file path below. Directory.Move
+                        // alone refuses a move between volumes, so a folder
+                        // could never change drives before this.
+                        var copied = Copy([source], destinationDirectory, onConflict);
+                        if (copied.HasFailures)
+                        {
+                            failures.AddRange(copied.Failures);
+                            continue;
+                        }
+                        var deleted = Delete([source]);
+                        if (deleted.HasFailures)
+                        {
+                            failures.AddRange(deleted.Failures);
+                            continue;
+                        }
+                    }
                 }
                 else
                 {
@@ -91,7 +124,7 @@ public sealed class FileOperations
                         File.Delete(source);
                     }
                 }
-                done += Math.Max(1, 1);
+                done++;
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -186,13 +219,23 @@ public sealed class FileOperations
     private static void CopyOne(
         string source, string dest, ConflictAction onConflict,
         ref int done, ref long bytesDone, int totalFiles, long bytesTotal,
-        IProgress<CopyProgress>? progress, CancellationToken cancellationToken)
+        IProgress<CopyProgress>? progress, CancellationToken cancellationToken, byte[] buffer)
     {
         if (Directory.Exists(source))
         {
             Directory.CreateDirectory(dest);
             foreach (var child in Directory.EnumerateFileSystemEntries(source))
-                CopyOne(child, Path.Combine(dest, Path.GetFileName(child)), onConflict, ref done, ref bytesDone, totalFiles, bytesTotal, progress, cancellationToken);
+            {
+                // A nested directory link is not followed. Copying through a
+                // junction that points at an ancestor would recurse until the
+                // path gives out, and the measuring walk counts the same way,
+                // so progress stays honest. The link itself is not recreated.
+                var childAttributes = File.GetAttributes(child);
+                if ((childAttributes & FileAttributes.Directory) != 0 &&
+                    (childAttributes & FileAttributes.ReparsePoint) != 0)
+                    continue;
+                CopyOne(child, Path.Combine(dest, Path.GetFileName(child)), onConflict, ref done, ref bytesDone, totalFiles, bytesTotal, progress, cancellationToken, buffer);
+            }
             // Preserve directory timestamps after children are in place.
             Directory.SetLastWriteTimeUtc(dest, Directory.GetLastWriteTimeUtc(source));
             return;
@@ -203,10 +246,9 @@ public sealed class FileOperations
             if (onConflict == ConflictAction.Skip) return;
             if (onConflict == ConflictAction.Fail) throw new IOException($"Destination already exists: {dest}");
         }
-        using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1_048_576, FileOptions.SequentialScan))
-        using (var output = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None, 1_048_576, FileOptions.SequentialScan))
+        using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, buffer.Length, FileOptions.SequentialScan))
+        using (var output = new FileStream(dest, FileMode.Create, FileAccess.Write, FileShare.None, buffer.Length, FileOptions.SequentialScan))
         {
-            var buffer = new byte[1_048_576];
             int read;
             while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
             {
@@ -220,21 +262,11 @@ public sealed class FileOperations
         progress?.Report(new CopyProgress(source, done, totalFiles, bytesDone, bytesTotal));
     }
 
-    private static int CountFiles(string path)
-    {
-        if (File.Exists(path)) return 1;
-        if (!Directory.Exists(path)) return 0;
-        try { return Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).Count(); }
-        catch (UnauthorizedAccessException) { return 0; }
-    }
-
-    private static long CountBytes(string path)
-    {
-        if (File.Exists(path)) return new FileInfo(path).Length;
-        if (!Directory.Exists(path)) return 0;
-        try { return Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories).Sum(f => { try { return new FileInfo(f).Length; } catch { return 0L; } }); }
-        catch (UnauthorizedAccessException) { return 0; }
-    }
+    private static bool IsCrossVolume(string source, string destination) =>
+        !string.Equals(
+            Path.GetPathRoot(Path.GetFullPath(source)),
+            Path.GetPathRoot(Path.GetFullPath(destination)),
+            StringComparison.OrdinalIgnoreCase);
 
     private static void ClearReadOnly(DirectoryInfo dir)
     {

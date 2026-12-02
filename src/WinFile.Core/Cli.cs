@@ -35,18 +35,18 @@ public static class WinFileCli
                 "move" or "mv" => CopyMove(rest, move: true, error),
                 "delete" or "del" or "rm" => Delete(rest, error),
                 "rename" or "ren" => Rename(rest, error),
-                "mkdir" => Mkdir(rest),
-                "mkfile" => Mkfile(rest),
+                "mkdir" => Mkdir(rest, error),
+                "mkfile" => Mkfile(rest, error),
                 "search" or "find" => Search(rest, output),
                 "goto" => Goto(rest, output),
                 "label" => Label(rest, output),
                 "attrib" => Attrib(rest, output, error),
-                "link" => Link(rest, isHard: false, isJunction: false),
-                "hardlink" => Link(rest, isHard: true, isJunction: false),
-                "junction" => Link(rest, isHard: false, isJunction: true),
-                "open" => OpenPath(rest),
-                "run" => RunCommand(rest),
-                "print" => Print(rest),
+                "link" => Link(rest, isHard: false, isJunction: false, error),
+                "hardlink" => Link(rest, isHard: true, isJunction: false, error),
+                "junction" => Link(rest, isHard: false, isJunction: true, error),
+                "open" => OpenPath(rest, error),
+                "run" => RunCommand(rest, error),
+                "print" => Print(rest, error),
                 "associate" => Associate(rest, output),
                 _ => Unknown(verb, error),
             };
@@ -162,14 +162,16 @@ public static class WinFileCli
         return 0;
     }
 
-    private static int Mkdir(string[] args)
+    private static int Mkdir(string[] args, TextWriter error)
     {
+        if (args.Length < 1) { error.WriteLine("error: expected <path>"); return 2; }
         Directory.CreateDirectory(args[0]);
         return 0;
     }
 
-    private static int Mkfile(string[] args)
+    private static int Mkfile(string[] args, TextWriter error)
     {
+        if (args.Length < 1) { error.WriteLine("error: expected <path>"); return 2; }
         var dir = Path.GetDirectoryName(Path.GetFullPath(args[0]))!;
         new FileOperations().CreateFile(dir, Path.GetFileName(args[0]));
         return 0;
@@ -235,29 +237,32 @@ public static class WinFileCli
         return 0;
     }
 
-    private static int Link(string[] args, bool isHard, bool isJunction)
+    private static int Link(string[] args, bool isHard, bool isJunction, TextWriter error)
     {
-        if (args.Length < 2) return 2;
+        if (args.Length < 2) { error.WriteLine("error: expected <link> <target>"); return 2; }
         if (isJunction) LinkService.CreateJunction(args[0], args[1]);
         else if (isHard) LinkService.CreateHardLink(args[0], args[1]);
         else LinkService.CreateSymbolicLink(args[0], args[1], Directory.Exists(args[1]));
         return 0;
     }
 
-    private static int OpenPath(string[] args)
+    private static int OpenPath(string[] args, TextWriter error)
     {
+        if (args.Length < 1) { error.WriteLine("error: expected <path>"); return 2; }
         new ShellService().Open(args[0]);
         return 0;
     }
 
-    private static int RunCommand(string[] args)
+    private static int RunCommand(string[] args, TextWriter error)
     {
+        if (args.Length < 1) { error.WriteLine("error: expected <command>"); return 2; }
         new ShellService().Run(string.Join(' ', args), Directory.GetCurrentDirectory());
         return 0;
     }
 
-    private static int Print(string[] args)
+    private static int Print(string[] args, TextWriter error)
     {
+        if (args.Length < 1) { error.WriteLine("error: expected <path>"); return 2; }
         new ShellService().Print(args[0]);
         return 0;
     }

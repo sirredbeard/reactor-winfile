@@ -172,15 +172,12 @@ public static class FileTypeFilter
         var patterns = ParsePatterns(settings.IncludeFilter);
         foreach (var entry in entries)
         {
-            if (!settings.ShowHiddenAndSystem && (entry.IsHidden || entry.IsSystem) && !IsDotPrefixedSystemEntry(entry))
+            if (!settings.ShowHiddenAndSystem && (entry.IsHidden || entry.IsSystem))
                 continue;
             if (entry.IsDirectory || Matches(entry.Name, patterns))
                 yield return entry;
         }
     }
-
-    // Hidden files on non-Windows test hosts start with a dot. Those are not the Windows hidden attribute case.
-    private static bool IsDotPrefixedSystemEntry(FileEntry entry) => false;
 }
 
 /// <summary>Entry ordering for every sort mode on the View menu. Directories always come first, as in the original.</summary>
