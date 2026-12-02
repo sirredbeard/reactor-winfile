@@ -607,9 +607,11 @@ public sealed class WinFileApp : Component
         var parts = new List<Element> { TextBlock(_model.DialogTitle) };
         if (_model.DialogBody.Length > 0) parts.Add(TextBlock(_model.DialogBody));
         if (DialogHasInputs(kind))
-            parts.Add(TextBox(_model.DialogInput1, v => { _model.DialogInput1 = v; }, placeholderText: "Value"));
+            parts.Add(TextBox(_model.DialogInput1, v => { _model.DialogInput1 = v; }, placeholderText: "Value")
+                .AutomationName(_model.DialogBody.Length > 0 ? _model.DialogBody : _model.DialogTitle));
         if (DialogHasSecondInput(kind))
-            parts.Add(TextBox(_model.DialogInput2, v => { _model.DialogInput2 = v; }, placeholderText: "Second value"));
+            parts.Add(TextBox(_model.DialogInput2, v => { _model.DialogInput2 = v; }, placeholderText: "Second value")
+                .AutomationName("Second value"));
         var buttons = new List<Element>();
         if (kind == DialogKind.SelectFiles)
             buttons.Add(Button("Deselect", () => act(() => ExecuteDeselect())));
@@ -701,10 +703,10 @@ public sealed class WinFileApp : Component
                 break;
             }
             case DialogKind.Move:
-                if (sel is not null) _model.Report(_model.Ops.Move([sel], input1, ConflictChoice()), "Move");
+                if (sel is not null) _model.Report(_model.Ops.Move(new[] { sel }, input1, ConflictChoice()), "Move");
                 break;
             case DialogKind.Copy:
-                if (sel is not null) _model.Report(_model.Ops.Copy([sel], input1, ConflictChoice()), "Copy");
+                if (sel is not null) _model.Report(_model.Ops.Copy(new[] { sel }, input1, ConflictChoice()), "Copy");
                 break;
             case DialogKind.Rename:
                 if (sel is not null) _model.Ops.Rename(sel, input1);

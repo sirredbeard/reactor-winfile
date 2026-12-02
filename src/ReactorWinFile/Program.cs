@@ -57,11 +57,19 @@ static class Trace
 {
     public static void Write(string message)
     {
+        var line = $"{DateTime.Now:HH:mm:ss.fff} {message}\r\n";
+        // Two locations: next to the exe, and %TEMP% — the temp copy always
+        // lands somewhere findable even when the exe was launched from an
+        // unexpected place (for example straight out of a zip).
         try
         {
             var dir = Path.GetDirectoryName(Environment.ProcessPath) ?? Path.GetTempPath();
-            File.AppendAllText(Path.Combine(dir, "winfile-trace.txt"),
-                $"{DateTime.Now:HH:mm:ss.fff} {message}\r\n");
+            File.AppendAllText(Path.Combine(dir, "winfile-trace.txt"), line);
+        }
+        catch { }
+        try
+        {
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "winfile-trace.txt"), line);
         }
         catch { }
     }
@@ -72,11 +80,16 @@ static class StartupLog
 {
     public static void Write(Exception ex)
     {
+        var text = $"--- {DateTime.Now:O} ---\r\n{ex}\r\n";
         try
         {
             var dir = Path.GetDirectoryName(Environment.ProcessPath) ?? Path.GetTempPath();
-            File.AppendAllText(Path.Combine(dir, "winfile-startup-error.txt"),
-                $"--- {DateTime.Now:O} ---\r\n{ex}\r\n");
+            File.AppendAllText(Path.Combine(dir, "winfile-startup-error.txt"), text);
+        }
+        catch { }
+        try
+        {
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "winfile-startup-error.txt"), text);
         }
         catch { }
     }
@@ -96,7 +109,7 @@ static class SelfTest
             var file = ops.CreateFile(root, "hello.txt");
             File.WriteAllText(file, "self test");
             var dest = ops.CreateDirectory(root, "dest");
-            var copy = ops.Copy([file], dest);
+            var copy = ops.Copy(new[] { file }, dest);
             lines.Add($"copy failures: {copy.Failures.Count}");
             var found = new SearchService().Search(new SearchCriteria(root, "hello.txt"));
             lines.Add($"search results: {found.Count}");

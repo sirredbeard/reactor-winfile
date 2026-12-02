@@ -199,6 +199,7 @@ public static class WinFileCli
         var disk = new DiskService();
         if (args.Length > 1)
         {
+            if (!OperatingSystem.IsWindows()) { output.WriteLine("error: setting a volume label requires Windows"); return 2; }
             disk.SetLabel(root, args[1]);
             output.WriteLine($"Label set to {args[1]}");
         }

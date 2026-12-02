@@ -9,8 +9,6 @@
          app never uses, and its extra payload targets break the AOT publish. -->
     <PackageVersion Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
     <PackageVersion Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.0" />
-    <PackageVersion Include="Microsoft.Win32.Registry" Version="5.0.0" />
-    <PackageVersion Include="System.IO.FileSystem.AccessControl" Version="5.0.0" />
     <PackageVersion Include="xunit.v3" Version="4.0.2" />
     <PackageVersion Include="Microsoft.Extensions.TimeProvider.Testing" Version="11.0.0" />
   </ItemGroup>

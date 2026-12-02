@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 
@@ -12,6 +13,7 @@ public sealed record AclEntry(string Identity, string Rights, string Type, bool 
 public sealed record SecurityInfo(string Path, string Owner, IReadOnlyList<AclEntry> Entries);
 
 /// <summary>Security &gt; Permissions, Auditing, and Owner. ACL reads work through the .NET access control APIs.</summary>
+[SupportedOSPlatform("windows")]
 public sealed class SecurityService
 {
     public SecurityInfo GetPermissions(string path)
@@ -115,6 +117,7 @@ public sealed class DiskService
 {
     public string GetLabel(string rootPath) => new DriveInfo(rootPath).VolumeLabel;
 
+    [SupportedOSPlatform("windows")]
     public void SetLabel(string rootPath, string label)
     {
         new DriveInfo(rootPath).VolumeLabel = label;
