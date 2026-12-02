@@ -17,7 +17,6 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "11.0.x"
-          dotnet-quality: "preview"
       - name: Restore
         run: dotnet restore ReactorWinFile.slnx
       - name: Build app
@@ -53,7 +52,6 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "11.0.x"
-          dotnet-quality: "preview"
       - name: Publish (Native AOT, self-contained)
         run: >
           dotnet publish src/ReactorWinFile/ReactorWinFile.csproj
