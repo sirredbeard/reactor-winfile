@@ -125,6 +125,7 @@ static class GuiSelfTest
         // which reads very differently from a managed startup exception.
         WriteResult(resultPath, "GUI-SELF-TEST STARTED");
         var lastSeen = "none";
+        var windowSeen = new ManualResetEventSlim();
         var watchdog = new Thread(() =>
         {
             var deadline = DateTime.UtcNow.AddSeconds(60);
@@ -133,11 +134,17 @@ static class GuiSelfTest
                 lastSeen = WindowProbe.DescribeOwnWindows();
                 if (WindowProbe.TryFindAppWindow(out var hwnd))
                 {
+                    // Record the pass and close the window; ReactorApp.Run
+                    // then returns on the main thread, which confirms the
+                    // pass below. (An earlier version of this test wrote
+                    // PASS here, slept, and let the main thread overwrite
+                    // it with FAIL when Run returned — the harness failed
+                    // a working app.)
                     WriteResult(resultPath, "GUI-SELF-TEST PASS");
+                    windowSeen.Set();
                     WindowProbe.CloseWindow(hwnd);
-                    Thread.Sleep(TimeSpan.FromSeconds(10));
-                    // The window appeared, which is what this test proves;
-                    // do not let a slow shutdown hang the caller.
+                    Thread.Sleep(TimeSpan.FromSeconds(15));
+                    // Backstop only: do not let a slow shutdown hang the caller.
                     Environment.Exit(0);
                 }
                 Thread.Sleep(250);
@@ -158,10 +165,14 @@ static class GuiSelfTest
         }
         catch (Exception ex)
         {
+            if (windowSeen.IsSet) return 0;
             WriteResult(resultPath, "GUI-SELF-TEST FAIL: " + ex.GetType().FullName + ": " + ex.Message);
             StartupLog.Write(ex);
             return 1;
         }
+        // Run returning is the expected path once the watchdog has seen and
+        // closed the window; it is a failure only when no window was seen.
+        if (windowSeen.IsSet) return 0;
         WriteResult(resultPath, "GUI-SELF-TEST FAIL: the app exited before a window appeared; own visible windows seen: " + lastSeen);
         return 1;
     }
