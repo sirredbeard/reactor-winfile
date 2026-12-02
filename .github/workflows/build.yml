@@ -78,10 +78,16 @@ jobs:
           if ((Run-WinFile @('help')) -ne 0) { throw "help verb failed" }
           # The GUI itself must start: this launches the real app and passes
           # only when its main window appears. A build that cannot open a
-          # window fails here instead of shipping.
-          if ((Run-WinFile @('--gui-self-test', 'gui-self-test-result.txt')) -ne 0) { throw "GUI self-test failed" }
-          Get-Content gui-self-test-result.txt
+          # window fails here instead of shipping. Print the result file and
+          # the startup log before throwing, so the failure says what happened.
+          $guiExit = Run-WinFile @('--gui-self-test', 'gui-self-test-result.txt')
+          Write-Host "GUI self-test exit code: $guiExit"
+          if (Test-Path 'gui-self-test-result.txt') { Get-Content 'gui-self-test-result.txt' }
+          $startupLog = "out/${{ matrix.rid }}/winfile-startup-error.txt"
+          if (Test-Path $startupLog) { Get-Content $startupLog }
+          if ($guiExit -ne 0) { throw "GUI self-test failed" }
       - name: Show the published payload
+        if: always()
         shell: pwsh
         run: |
           Get-ChildItem "out/${{ matrix.rid }}" -Recurse -File |

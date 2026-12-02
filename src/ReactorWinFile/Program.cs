@@ -82,6 +82,10 @@ static class GuiSelfTest
 {
     public static int Run(string resultPath)
     {
+        // Marker first: if this line never reaches the file, the process died
+        // before managed code ran (extraction or native activation failure),
+        // which reads very differently from a managed startup exception.
+        WriteResult(resultPath, "GUI-SELF-TEST STARTED");
         var watchdog = new Thread(() =>
         {
             var deadline = DateTime.UtcNow.AddSeconds(60);
@@ -109,7 +113,7 @@ static class GuiSelfTest
         }
         catch (Exception ex)
         {
-            WriteResult(resultPath, "GUI-SELF-TEST FAIL: " + ex.Message);
+            WriteResult(resultPath, "GUI-SELF-TEST FAIL: " + ex.GetType().FullName + ": " + ex.Message);
             StartupLog.Write(ex);
             return 1;
         }
