@@ -103,6 +103,8 @@ jobs:
       - name: Upload binary
         uses: actions/upload-artifact@v4
         with:
+          # The exe alone: the output folder also collects the launch
+          # check's trace file, which is CI litter, not part of the product.
           name: winfile-${{ matrix.rid }}
-          path: out/${{ matrix.rid }}
+          path: out/${{ matrix.rid }}/winfile.exe
           if-no-files-found: error
