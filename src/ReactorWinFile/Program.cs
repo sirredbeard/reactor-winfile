@@ -1,5 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using Microsoft.UI.Reactor;
+using static Microsoft.UI.Reactor.Factories;
 using ReactorWinFile;
 using WinFile.Core;
 
@@ -34,7 +36,9 @@ if (args.Length > 0 && args[0] == "--self-test")
 
 if (args.Length > 0 && args[0] == "--gui-self-test")
 {
-    return GuiSelfTest.Run(args.Length > 1 ? args[1] : "gui-self-test-result.txt");
+    return GuiSelfTest.Run(
+        args.Length > 1 ? args[1] : "gui-self-test-result.txt",
+        minimal: args.Length > 2 && args[2] == "--minimal");
 }
 
 if (args.Length > 0 && WinFileCli.IsCliCommand(args[0]))
@@ -101,19 +105,31 @@ static class StartupLog
 /// 60-second timeout. This is the check whose absence let a non-starting
 /// build ship: the Core self-test returns long before the GUI is touched.
 /// </summary>
+/// <summary>Smallest possible Reactor component, for bisecting startup failures: if this opens a window and WinFileApp does not, the fault is in the app's element tree, not the hosting.</summary>
+sealed class MinimalApp : Component
+{
+    public override Element Render()
+    {
+        Trace.Write("MinimalApp Render");
+        return TextBlock("minimal");
+    }
+}
+
 static class GuiSelfTest
 {
-    public static int Run(string resultPath)
+    public static int Run(string resultPath, bool minimal = false)
     {
         // Marker first: if this line never reaches the file, the process died
         // before managed code ran (extraction or native activation failure),
         // which reads very differently from a managed startup exception.
         WriteResult(resultPath, "GUI-SELF-TEST STARTED");
+        var lastSeen = "none";
         var watchdog = new Thread(() =>
         {
             var deadline = DateTime.UtcNow.AddSeconds(60);
             while (DateTime.UtcNow < deadline)
             {
+                lastSeen = WindowProbe.DescribeOwnWindows();
                 if (WindowProbe.TryFindAppWindow(out var hwnd))
                 {
                     WriteResult(resultPath, "GUI-SELF-TEST PASS");
@@ -132,8 +148,11 @@ static class GuiSelfTest
         watchdog.Start();
         try
         {
-            Trace.Write("GUI-SELF-TEST: calling ReactorApp.Run");
-            Microsoft.UI.Reactor.ReactorApp.Run<WinFileApp>("Windows File Manager", width: 1180, height: 760);
+            Trace.Write($"GUI-SELF-TEST: calling ReactorApp.Run (minimal: {minimal})");
+            if (minimal)
+                Microsoft.UI.Reactor.ReactorApp.Run<MinimalApp>("Windows File Manager", width: 1180, height: 760);
+            else
+                Microsoft.UI.Reactor.ReactorApp.Run<WinFileApp>("Windows File Manager", width: 1180, height: 760);
             Trace.Write("GUI-SELF-TEST: ReactorApp.Run returned");
         }
         catch (Exception ex)
@@ -142,7 +161,7 @@ static class GuiSelfTest
             StartupLog.Write(ex);
             return 1;
         }
-        WriteResult(resultPath, "GUI-SELF-TEST FAIL: the app exited before a window appeared");
+        WriteResult(resultPath, "GUI-SELF-TEST FAIL: the app exited before a window appeared; own visible windows seen: " + lastSeen);
         return 1;
     }
 
@@ -193,6 +212,23 @@ static class WindowProbe
     }
 
     public static void CloseWindow(IntPtr hwnd) => PostMessage(hwnd, WmClose, IntPtr.Zero, IntPtr.Zero);
+
+    /// <summary>Lists every visible top-level window this process owns, with titles, for the self-test's failure line.</summary>
+    public static string DescribeOwnWindows()
+    {
+        var parts = new List<string>();
+        var pid = (uint)Environment.ProcessId;
+        EnumWindows((hwnd, _) =>
+        {
+            if (!IsWindowVisible(hwnd)) return true;
+            if (GetWindowThreadProcessId(hwnd, out var owner) == 0 || owner != pid) return true;
+            var title = new StringBuilder(256);
+            GetWindowText(hwnd, title, title.Capacity);
+            parts.Add($"hwnd={hwnd} title='{title}'");
+            return true;
+        }, IntPtr.Zero);
+        return parts.Count == 0 ? "none" : string.Join("; ", parts);
+    }
 }
 
 /// <summary>Runs a scripted pass over Core against a temp tree so CI can prove the shipped logic works on Windows.</summary>
