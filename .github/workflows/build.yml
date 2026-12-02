@@ -43,7 +43,7 @@ jobs:
           - rid: win-arm64
             platform: ARM64
             smoke: false
-    # Both RIDs publish from the x64 host: Native AOT cross-compiles win-arm64,
+    # Both RIDs publish from the x64 host; win-arm64 is cross-published,
     # and the windows-11-arm64 hosted runners queue too long to be useful.
     runs-on: windows-latest
     steps:
@@ -52,11 +52,11 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: "11.0.x"
-      - name: Publish (Native AOT, self-contained)
+      - name: Publish (single-file, self-contained)
         run: >
           dotnet publish src/ReactorWinFile/ReactorWinFile.csproj
           -c Release -r ${{ matrix.rid }} -p:Platform=${{ matrix.platform }}
-          -p:PublishAot=true --self-contained true
+          --self-contained true
           -o out/${{ matrix.rid }}
       - name: End-to-end smoke test of the shipped binary
         if: matrix.smoke
@@ -92,29 +92,6 @@ jobs:
             Measure-Object -Property Length -Sum |
             Select-Object Count, Sum
           Get-ChildItem "out/${{ matrix.rid }}" -File | Select-Object Name, Length
-      - name: Diagnostic - non-AOT single-file publish and GUI test
-        if: always() && matrix.smoke
-        continue-on-error: true
-        shell: pwsh
-        run: |
-          # Temporary isolation step: the documented single-file recipe
-          # without Native AOT, to separate "AOT breaks it" from "the app
-          # cannot start at all". Clean obj/bin first: the AOT publish above
-          # leaves incompatible intermediates in the same folders.
-          Remove-Item src/ReactorWinFile/obj, src/ReactorWinFile/bin, src/WinFile.Core/obj, src/WinFile.Core/bin -Recurse -Force -ErrorAction SilentlyContinue
-          dotnet publish src/ReactorWinFile/ReactorWinFile.csproj -c Release -r win-x64 -p:Platform=x64 -p:PublishAot=false --self-contained true -o out/win-x64-nonaot
-          Get-ChildItem out/win-x64-nonaot -Recurse -File | Measure-Object -Property Length -Sum | Select-Object Count, Sum
-          $exe2 = "out/win-x64-nonaot/winfile.exe"
-          $p = Start-Process $exe2 -ArgumentList @('--gui-self-test', 'gui-nonaot-result.txt') -Wait -PassThru -NoNewWindow
-          Write-Host "non-AOT GUI self-test exit code: $($p.ExitCode)"
-          if (Test-Path 'gui-nonaot-result.txt') { Get-Content 'gui-nonaot-result.txt' }
-          if (Test-Path 'out/win-x64-nonaot/winfile-trace.txt') { Get-Content 'out/win-x64-nonaot/winfile-trace.txt' }
-          # Bisect on the AOT build: smallest possible component, same host.
-          $exe1 = "out/win-x64/winfile.exe"
-          $p = Start-Process $exe1 -ArgumentList @('--gui-self-test', 'gui-minimal-result.txt', '--minimal') -Wait -PassThru -NoNewWindow
-          Write-Host "AOT minimal GUI self-test exit code: $($p.ExitCode)"
-          if (Test-Path 'gui-minimal-result.txt') { Get-Content 'gui-minimal-result.txt' }
-          if (Test-Path 'out/win-x64/winfile-trace.txt') { Get-Content 'out/win-x64/winfile-trace.txt' }
       - name: Upload diagnostics
         if: always() && matrix.smoke
         uses: actions/upload-artifact@v4
@@ -122,12 +99,9 @@ jobs:
           name: diagnostics-win-x64
           path: |
             gui-self-test-result.txt
-            gui-nonaot-result.txt
             gui-minimal-result.txt
             out/win-x64/winfile-trace.txt
             out/win-x64/winfile-startup-error.txt
-            out/win-x64-nonaot/winfile-trace.txt
-            out/win-x64-nonaot/winfile-startup-error.txt
           if-no-files-found: ignore
       - name: Verify the cross-compiled binary exists
         if: ${{ !matrix.smoke }}

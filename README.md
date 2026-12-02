@@ -2,7 +2,7 @@
 
 Windows File Manager, rebuilt on .NET 11.
 
-This is a clean-room reimplementation of Microsoft's [Windows File Manager](https://github.com/microsoft/winfile). The original is C. This one is C# end to end. The feature set matches the original menu for menu. The runtime is modern: .NET 11, Native AOT, one binary per architecture.
+This is a clean-room reimplementation of Microsoft's [Windows File Manager](https://github.com/microsoft/winfile). The original is C. This one is C# end to end. The feature set matches the original menu for menu. The runtime is modern: .NET 11, one self-contained binary per architecture.
 
 ## What you get
 
@@ -32,7 +32,7 @@ The full parity map is in [docs/FEATURES.md](docs/FEATURES.md).
 Grab the artifact for your architecture from the latest [build](../../actions/workflows/build.yml), or build it yourself:
 
 ```
-dotnet publish src/ReactorWinFile/ReactorWinFile.csproj -c Release -r win-x64 -p:Platform=x64 -p:PublishAot=true --self-contained true -o out/win-x64
+dotnet publish src/ReactorWinFile/ReactorWinFile.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -o out/win-x64
 out\win-x64\winfile.exe
 ```
 

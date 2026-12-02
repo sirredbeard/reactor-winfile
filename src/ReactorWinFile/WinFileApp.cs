@@ -388,7 +388,7 @@ public sealed class WinFileApp : Component
                 MenuItem("How to Use Help", () => act(() => _model.OpenDialog(DialogKind.HowToUseHelp, "How to Use Help", "Pick Contents for the feature map. Every menu entry names its shortcut, and console mode prints its own help with: winfile help"))),
                 MenuSeparator(),
                 MenuItem("About File Manager...", () => act(() => _model.OpenDialog(DialogKind.About, "About File Manager",
-                    "Reactor WinFile 1.0.0\nA .NET 11 reimplementation of Microsoft Windows File Manager.\nOriginal: https://github.com/microsoft/winfile (MIT)\nUI: Microsoft.UI.Reactor over WinUI 3. Core: WinFile.Core, Native AOT."))))
+                    "Reactor WinFile 1.0.0\nA .NET 11 reimplementation of Microsoft Windows File Manager.\nOriginal: https://github.com/microsoft/winfile (MIT)\nUI: Microsoft.UI.Reactor over WinUI 3. Core: WinFile.Core."))))
         );
     }
 

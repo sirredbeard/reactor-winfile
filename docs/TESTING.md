@@ -59,4 +59,4 @@ Full runs through `WinFileCli`, the console mode of the shipped binary.
 
 ## On Windows, one more level
 
-CI publishes the real `winfile.exe` for x64 and ARM64 and runs it: `--self-test`, `version`, and `help` against the shipped binary itself. That is the check that the AOT build works end to end on the target architecture, not just that the libraries pass on a test agent.
+CI publishes the real `winfile.exe` for x64 and ARM64 and runs it: `--self-test`, `version`, and `help` against the shipped binary itself. That is the check that the shipped build works end to end on the target architecture, not just that the libraries pass on a test agent.

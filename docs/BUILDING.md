@@ -4,7 +4,7 @@
 
 - The .NET 11 SDK. `global.json` asks for 11.0.100 with roll-forward to the latest major, prereleases allowed.
 - Windows 10 build 22621 or later for the app project. Core and the tests build and run on any OS with the SDK.
-- For Native AOT publishes on Windows: the standard AOT prerequisites for your architecture, including Visual Studio's C++ workload on x64. The GitHub runners already have them.
+- Publishing needs nothing beyond the .NET SDK: the publish is a self-contained single file (ReadyToRun, compressed bundle), with no native toolchain involved.
 
 ## Commands
 
@@ -41,11 +41,11 @@ The second form reaches console mode through the same binary entry point.
 One architecture per command:
 
 ```
-dotnet publish src/ReactorWinFile/ReactorWinFile.csproj -c Release -r win-x64 -p:Platform=x64 -p:PublishAot=true --self-contained true -o out/win-x64
-dotnet publish src/ReactorWinFile/ReactorWinFile.csproj -c Release -r win-arm64 -p:Platform=ARM64 -p:PublishAot=true --self-contained true -o out/win-arm64
+dotnet publish src/ReactorWinFile/ReactorWinFile.csproj -c Release -r win-x64 -p:Platform=x64 --self-contained true -o out/win-x64
+dotnet publish src/ReactorWinFile/ReactorWinFile.csproj -c Release -r win-arm64 -p:Platform=ARM64 --self-contained true -o out/win-arm64
 ```
 
-Build ARM64 on an ARM64 machine or runner. Cross-architecture AOT is not the supported path.
+Both architectures publish from any host; CI publishes win-x64 and win-arm64 from the same Windows runner.
 
 ## Verify a publish
 
@@ -60,4 +60,4 @@ out\win-x64\winfile.exe ls C:\work
 
 ## CI
 
-`.github/workflows/build.yml` has two jobs. The test job builds the solution on windows-latest and runs all four test projects. The publish job runs per architecture on a matching runner, publishes with Native AOT, smoke tests the shipped binary, and uploads it as `winfile-win-x64` or `winfile-win-arm64`.
+`.github/workflows/build.yml` has two jobs. The test job builds the solution on windows-latest and runs all four test projects. The publish job runs per architecture on a matching runner, publishes a self-contained single file per architecture, smoke tests the shipped binary, and uploads it as `winfile-win-x64` or `winfile-win-arm64`.

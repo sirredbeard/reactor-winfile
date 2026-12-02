@@ -4,7 +4,7 @@ Two projects ship. One library does the work. One executable presents it.
 
 ## WinFile.Core
 
-Target: `net11.0`. No UI. AOT compatible. Every feature of File Manager lives here as plain C# over the file system, the registry, and a small set of Windows APIs.
+Target: `net11.0`. No UI. Every feature of File Manager lives here as plain C# over the file system, the registry, and a small set of Windows APIs.
 
 - `DirectoryScanner` reads directories, drives, and subtrees. `DirectoryWatcher` signals refreshes.
 - `FileOperations` copies, moves, deletes, renames, and creates. Copy reports progress and handles conflicts three ways: fail, overwrite, skip.
@@ -34,6 +34,6 @@ Child windows from the original MDI frame render as tabs. The model is `MdiManag
 
 ## Publishing
 
-Releases are Native AOT, self-contained, one folder per runtime identifier: `win-x64` and `win-arm64`. CI builds each architecture on a matching Windows runner, runs the shipped binary through `--self-test`, and uploads the folder as an artifact. The one binary in each folder is `winfile.exe`. The files next to it are the Windows App SDK runtime that WinUI needs. They are not separate programs.
+Releases are one self-contained `winfile.exe` per runtime identifier: `win-x64` and `win-arm64`. The single file bundles the .NET runtime and the Windows App SDK runtime that WinUI needs and extracts them at first launch; ReadyToRun images keep startup fast and bundle compression keeps the file small. CI publishes each architecture, runs the shipped binary through `--self-test` and a GUI startup check, and uploads the exe as an artifact.
 
 Reactor is experimental software from Microsoft. It has no support policy and its API can change between previews. This repo pins `Microsoft.UI.Reactor` 0.1.0-preview.17 and `Microsoft.WindowsAppSDK` 2.2.0 in `Directory.Packages.props`, so a preview change cannot break the build by drifting.
