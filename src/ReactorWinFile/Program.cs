@@ -25,6 +25,8 @@ AppDomain.CurrentDomain.UnhandledException += (_, e) =>
     if (e.ExceptionObject is Exception ex) StartupLog.Write(ex);
 };
 
+Trace.Write("entry, args: " + string.Join(' ', args));
+
 if (args.Length > 0 && args[0] == "--self-test")
 {
     return SelfTest.Run(args.Length > 1 ? args[1] : "self-test-result.txt");
@@ -47,13 +49,34 @@ var startDirectory = args.Length > 0 && Directory.Exists(args[0])
 WinFileApp.StartDirectory = startDirectory;
 try
 {
+    Trace.Write("GUI: calling ReactorApp.Run");
     Microsoft.UI.Reactor.ReactorApp.Run<WinFileApp>("Windows File Manager", width: 1180, height: 760);
+    Trace.Write("GUI: ReactorApp.Run returned");
     return 0;
 }
 catch (Exception ex)
 {
     StartupLog.Write(ex);
     return 1;
+}
+
+/// <summary>
+/// Startup tracing for diagnosing launch failures: one line per milestone,
+/// appended to winfile-trace.txt next to the exe. Deliberately unconditional
+/// (GUI-subsystem binaries have no console) and silent on IO errors.
+/// </summary>
+static class Trace
+{
+    public static void Write(string message)
+    {
+        try
+        {
+            var dir = Path.GetDirectoryName(Environment.ProcessPath) ?? Path.GetTempPath();
+            File.AppendAllText(Path.Combine(dir, "winfile-trace.txt"),
+                $"{DateTime.Now:HH:mm:ss.fff} {message}\r\n");
+        }
+        catch { }
+    }
 }
 
 /// <summary>Appends startup failures to winfile-startup-error.txt beside the exe, so a machine where the app will not start can say why.</summary>
@@ -109,7 +132,9 @@ static class GuiSelfTest
         watchdog.Start();
         try
         {
+            Trace.Write("GUI-SELF-TEST: calling ReactorApp.Run");
             Microsoft.UI.Reactor.ReactorApp.Run<WinFileApp>("Windows File Manager", width: 1180, height: 760);
+            Trace.Write("GUI-SELF-TEST: ReactorApp.Run returned");
         }
         catch (Exception ex)
         {

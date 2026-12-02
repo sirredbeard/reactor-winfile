@@ -163,6 +163,10 @@ public sealed class WinFileApp : Component
 {
     public static string? StartDirectory { get; set; }
 
+    public WinFileApp() => Trace.Write("WinFileApp constructed");
+
+    private bool _renderTraced;
+
     private readonly FrameModel _model = new();
     private DirectoryWatcher? _watcher;
     private string? _watchedPath;
@@ -170,6 +174,7 @@ public sealed class WinFileApp : Component
 
     public override Element Render()
     {
+        if (!_renderTraced) { _renderTraced = true; Trace.Write("WinFileApp first Render"); }
         var (version, setVersion) = UseState(0);
         void Bump() => setVersion(version + 1);
         _bump = Bump;
