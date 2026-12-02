@@ -190,9 +190,12 @@ public sealed class WinFileApp : Component
 
         EnsureWatcher(Bump);
 
+        // The original's frame title names the active child window when it is
+        // maximized: "File Manager - [C:\Windows\*.* - ]".
+        var pattern = _model.CurrentPath.EndsWith('\\') ? _model.CurrentPath + "*.*" : _model.CurrentPath + "\\*.*";
         var children = new List<Element>
         {
-            (TitleBar("Windows File Manager") with { Subtitle = _model.CurrentPath }).Flex(shrink: 0),
+            TitleBar($"File Manager - [{pattern} - ]").Flex(shrink: 0),
             BuildMenuBar(Act),
         };
         if (_model.Settings.ShowToolbar) children.Add(BuildToolbar(Act));
@@ -200,7 +203,7 @@ public sealed class WinFileApp : Component
         if (_model.Dialog != DialogKind.None) children.Add(BuildDialog(Act, Bump));
         if (_model.Mdi.Windows.Count > 1) children.Add(BuildWindowTabs(Act));
         children.Add(BuildPanes(Act).Flex(grow: 1));
-        if (_model.Settings.ShowStatusBar) children.Add(TextBlock(_model.StatusText).Margin(horizontal: 8, vertical: 4));
+        if (_model.Settings.ShowStatusBar) children.Add(BuildStatusBar());
 
         return FlexColumn(children.ToArray());
     }
@@ -467,6 +470,61 @@ public sealed class WinFileApp : Component
 
     // ─── Toolbar, drive bar, window tabs ─────────────────────────────────────
 
+    /// <summary>
+    /// A button in the original's flat style: square corners, a hair of
+    /// padding, no fill at rest (hover and pressed get the subtle fills),
+    /// instead of the chunky rounded WinUI default. A selected button takes
+    /// the accent highlight with its paired on-accent text, like the
+    /// original's selection bar.
+    /// </summary>
+    private static Element FlatButton(string label, Action onClick, bool selected = false, double fontSize = 12)
+    {
+        var button = Button(label, onClick).FontSize(fontSize).Padding(6, 1, 6, 1).CornerRadius(0);
+        if (selected)
+            return button.Background(Theme.Accent).Foreground(Theme.Ref("TextOnAccentFillColorPrimaryBrush"));
+        return button.Resources(r => r
+            .Set("ButtonBackground", Theme.Ref("SubtleFillColorTransparentBrush"))
+            .Set("ButtonBackgroundPointerOver", Theme.Ref("SubtleFillColorSecondaryBrush"))
+            .Set("ButtonBackgroundPressed", Theme.Ref("SubtleFillColorTertiaryBrush"))
+            .Set("ButtonBorderBrush", Theme.Ref("SubtleFillColorTransparentBrush"))
+            .Set("ButtonBorderBrushPointerOver", Theme.Ref("SubtleFillColorTransparentBrush"))
+            .Set("ButtonBorderBrushPressed", Theme.Ref("SubtleFillColorTransparentBrush")));
+    }
+
+    /// <summary>The original's compact size form: 159GB, 7.79MB, 975KB.</summary>
+    private static string CompactSize(long bytes)
+    {
+        const long kb = 1024, mb = kb * 1024, gb = mb * 1024;
+        if (bytes >= gb) return $"{bytes / (double)gb:0}GB";
+        if (bytes >= mb) return $"{bytes / (double)mb:0.00}MB";
+        if (bytes >= kb) return $"{bytes / (double)kb:0}KB";
+        return $"{bytes} bytes";
+    }
+
+    private Element BuildStatusBar()
+    {
+        var drive = _model.Scanner.GetDriveForPath(_model.CurrentPath);
+        var left = drive is { IsReady: true }
+            ? $"{drive.Letter}: {CompactSize(drive.FreeSpace)} free, {CompactSize(drive.TotalSize)} total"
+            : _model.CurrentPath;
+        long totalBytes = _model.Entries.Where(e => !e.IsDirectory).Sum(e => e.Size);
+        var right = $"Total {_model.Entries.Count} file(s) ({CompactSize(totalBytes)})";
+        if (_model.Window.Selection.Count > 0)
+        {
+            long selectedBytes = 0;
+            foreach (var path in _model.Window.Selection)
+            {
+                var entry = _model.Entries.FirstOrDefault(e =>
+                    string.Equals(e.FullPath, path, StringComparison.OrdinalIgnoreCase));
+                if (entry is not null && !entry.IsDirectory) selectedBytes += entry.Size;
+            }
+            right = $"Selected {_model.Window.Selection.Count} file(s) ({CompactSize(selectedBytes)})   {right}";
+        }
+        var row = FlexRow(TextBlock(left).FontSize(11), TextBlock(right).FontSize(11))
+            with { JustifyContent = FlexJustify.SpaceBetween };
+        return Border(row).WithBorder(Theme.CardStroke, 1).Padding(6, 2, 6, 2);
+    }
+
     private Element BuildToolbar(Action<Action> act)
     {
         var buttons = new List<Element>();
@@ -474,37 +532,44 @@ public sealed class WinFileApp : Component
         {
             buttons.Add(id switch
             {
-                "open" => Button("Open", () => act(() => OpenSelected(false))),
-                "copy" => Button("Copy", () => act(() => { if (_model.SelectedPath is { } p) _model.OpenDialog(DialogKind.Copy, "Copy", $"Copy {p} to:", Path.GetDirectoryName(p) ?? string.Empty); })),
-                "move" => Button("Move", () => act(() => { if (_model.SelectedPath is { } p) _model.OpenDialog(DialogKind.Move, "Move", $"Move {p} to:", Path.GetDirectoryName(p) ?? string.Empty); })),
-                "delete" => Button("Delete", () => act(() => RunDelete())),
-                "rename" => Button("Rename", () => act(() => { if (_model.SelectedPath is { } p) _model.OpenDialog(DialogKind.Rename, "Rename", $"Rename {p} to:", Path.GetFileName(p)); })),
-                "search" => Button("Search", () => act(() => _model.OpenDialog(DialogKind.Search, "Search", "Pattern:", "*.*"))),
-                "properties" => Button("Properties", () => act(() => { if (_model.SelectedPath is { } p) ShowProperties(p); })),
-                "refresh" => Button("Refresh", () => act(() => _model.Refresh())),
-                "back" => Button("Back", () => act(() => { if (_model.Window.History.GoBack() is { } p) { _model.Window.DirectoryPath = p; _model.Refresh(); } })),
-                "forward" => Button("Forward", () => act(() => { if (_model.Window.History.GoForward() is { } p) { _model.Window.DirectoryPath = p; _model.Refresh(); } })),
-                _ => Button(id, () => { }),
+                "open" => FlatButton("Open", () => act(() => OpenSelected(false)), fontSize: 11),
+                "copy" => FlatButton("Copy", () => act(() => { if (_model.SelectedPath is { } p) _model.OpenDialog(DialogKind.Copy, "Copy", $"Copy {p} to:", Path.GetDirectoryName(p) ?? string.Empty); }), fontSize: 11),
+                "move" => FlatButton("Move", () => act(() => { if (_model.SelectedPath is { } p) _model.OpenDialog(DialogKind.Move, "Move", $"Move {p} to:", Path.GetDirectoryName(p) ?? string.Empty); }), fontSize: 11),
+                "delete" => FlatButton("Delete", () => act(() => RunDelete()), fontSize: 11),
+                "rename" => FlatButton("Rename", () => act(() => { if (_model.SelectedPath is { } p) _model.OpenDialog(DialogKind.Rename, "Rename", $"Rename {p} to:", Path.GetFileName(p)); }), fontSize: 11),
+                "search" => FlatButton("Search", () => act(() => _model.OpenDialog(DialogKind.Search, "Search", "Pattern:", "*.*")), fontSize: 11),
+                "properties" => FlatButton("Properties", () => act(() => { if (_model.SelectedPath is { } p) ShowProperties(p); }), fontSize: 11),
+                "refresh" => FlatButton("Refresh", () => act(() => _model.Refresh()), fontSize: 11),
+                "back" => FlatButton("Back", () => act(() => { if (_model.Window.History.GoBack() is { } p) { _model.Window.DirectoryPath = p; _model.Refresh(); } }), fontSize: 11),
+                "forward" => FlatButton("Forward", () => act(() => { if (_model.Window.History.GoForward() is { } p) { _model.Window.DirectoryPath = p; _model.Refresh(); } }), fontSize: 11),
+                _ => FlatButton(id, () => { }, fontSize: 11),
             });
         }
-        return HStack(4, buttons.ToArray()).Margin(horizontal: 8, vertical: 4);
+        return HStack(2, buttons.ToArray()).Margin(horizontal: 4, vertical: 2);
     }
 
     private Element BuildDrivebar(Action<Action> act)
     {
+        // The original's child window carries a strip of small drive tabs:
+        // just the letter, the current drive highlighted.
+        var currentRoot = Path.GetPathRoot(_model.CurrentPath);
         var drives = _model.Scanner.GetDrives();
-        var buttons = drives.Select(d => (Element)Button(
-            d.Label.Length > 0 ? $"{d.Letter}: {d.Label}" : $"{d.Letter}:",
-            () => act(() => { if (d.IsReady) _model.NavigateTo(d.RootPath); }))).ToArray();
-        return HStack(4, buttons).Margin(horizontal: 8, vertical: 2);
+        var buttons = drives.Select(d => FlatButton(
+            $"{d.Letter}:",
+            () => act(() => { if (d.IsReady) _model.NavigateTo(d.RootPath); }),
+            selected: string.Equals(d.RootPath, currentRoot, StringComparison.OrdinalIgnoreCase),
+            fontSize: 11)).ToArray();
+        return HStack(2, buttons).Margin(horizontal: 4, vertical: 1);
     }
 
     private Element BuildWindowTabs(Action<Action> act)
     {
-        var tabs = _model.Mdi.Windows.Select(w => (Element)Button(
-            (w == _model.Mdi.Active ? "* " : string.Empty) + w.Title,
-            () => act(() => { _model.Mdi.Activate(w); _model.Window = w; _model.Refresh(); }))).ToArray();
-        return HStack(4, tabs).Margin(horizontal: 8, vertical: 2);
+        var tabs = _model.Mdi.Windows.Select(w => FlatButton(
+            w.Title,
+            () => act(() => { _model.Mdi.Activate(w); _model.Window = w; _model.Refresh(); }),
+            selected: w == _model.Mdi.Active,
+            fontSize: 11)).ToArray();
+        return HStack(2, tabs).Margin(horizontal: 4, vertical: 1);
     }
 
     // ─── Panes ───────────────────────────────────────────────────────────────
@@ -512,49 +577,56 @@ public sealed class WinFileApp : Component
     private Element BuildPanes(Action<Action> act)
     {
         var pane = _model.Settings.Pane;
-        if (pane == PaneView.DirectoryOnly) return BuildDirectoryPane(act);
-        if (pane == PaneView.TreeOnly) return BuildTreePane(act);
-        return HStack(8, BuildTreePane(act), BuildDirectoryPane(act));
+        if (pane == PaneView.DirectoryOnly) return BuildDirectoryPane(act, grow: 1);
+        if (pane == PaneView.TreeOnly) return BuildTreePane(act, grow: 1);
+        // The original's split: the tree takes the SplitPosition share of the
+        // width, the directory listing the rest, with a hairline between.
+        var split = Math.Clamp(_model.Settings.SplitPosition, 0.1, 0.9);
+        var divider = TextBlock(string.Empty).Width(1).Background(Theme.DividerStroke);
+        return HStack(0,
+            BuildTreePane(act, grow: split * 10),
+            divider,
+            BuildDirectoryPane(act, grow: (1 - split) * 10));
     }
 
-    private Element BuildTreePane(Action<Action> act)
+    private Element BuildTreePane(Action<Action> act, double grow)
     {
         var root = _model.TreeForCurrentDrive();
+        var drive = _model.Scanner.GetDriveForPath(root.Path);
+        var rootLabel = drive is not null && drive.Label.Length > 0 ? $"{root.Path} - {drive.Label}" : root.Path;
         var rows = new List<Element>
         {
-            HStack(4,
-                Button("-", () => act(() => { root.CollapseBranch(); _model.Refresh(); })),
-                Button("+", () => act(() => { root.ExpandOneLevel(); _model.Refresh(); })),
-                Button(root.Path, () => act(() => _model.NavigateTo(root.Path)))),
+            FlatButton(rootLabel, () => act(() => _model.NavigateTo(root.Path)),
+                selected: string.Equals(_model.CurrentPath, root.Path, StringComparison.OrdinalIgnoreCase)),
         };
         foreach (var (node, depth) in root.FlattenVisible().Skip(1))
         {
             var captured = node;
             var hasKids = _model.IndicateExpandable && captured.HasExpandableChildren;
-            var label = $"{new string(' ', depth * 3)}{(captured.IsExpanded ? "- " : hasKids ? "+ " : "  ")}{captured.Name}";
-            rows.Add(Button(label, () => act(() =>
+            var label = $"{new string(' ', depth * 4)}{(captured.IsExpanded ? "- " : hasKids ? "+ " : "  ")}📁 {captured.Name}";
+            rows.Add(FlatButton(label, () => act(() =>
             {
                 if (captured.IsExpanded) captured.CollapseBranch(); else captured.ExpandOneLevel();
                 _model.NavigateTo(captured.Path);
-            })));
+            }), selected: string.Equals(_model.CurrentPath, captured.Path, StringComparison.OrdinalIgnoreCase)));
         }
-        return ScrollView(VStack(2, rows.ToArray())).Flex(grow: 1);
+        return ScrollView(VStack(0, rows.ToArray())).Flex(grow: grow);
     }
 
-    private Element BuildDirectoryPane(Action<Action> act)
+    private Element BuildDirectoryPane(Action<Action> act, double grow)
     {
         var rows = new List<Element>();
         var parent = Path.GetDirectoryName(_model.CurrentPath);
         if (parent is not null && !_model.SearchMode)
         {
-            rows.Add(Button("..", () => act(() => _model.NavigateTo(parent))));
+            rows.Add(FlatButton("📁 ..", () => act(() => _model.NavigateTo(parent))));
         }
         foreach (var entry in _model.Entries)
         {
             var captured = entry;
             var selected = _model.Window.Selection.Contains(captured.FullPath);
-            var label = FormatRow(captured, selected);
-            rows.Add(Button(label, () => act(() =>
+            var label = FormatRow(captured);
+            rows.Add(FlatButton(label, () => act(() =>
             {
                 if (selected)
                 {
@@ -568,23 +640,37 @@ public sealed class WinFileApp : Component
                     _model.Window.Selection.Add(captured.FullPath);
                     _model.Refresh();
                 }
-            })));
+            }), selected: selected));
         }
-        if (rows.Count == 0) rows.Add(TextBlock("(empty)"));
-        return ScrollView(VStack(2, rows.ToArray())).Flex(grow: 2);
+        if (rows.Count == 0) rows.Add(TextBlock("(empty)").FontSize(12).Margin(horizontal: 6, vertical: 2));
+
+        if (_model.Settings.ViewDetails == ViewDetailMode.NameOnly && rows.Count > 1)
+        {
+            // The original's name view flows down one column and continues at
+            // the top of the next, three columns across a wide window.
+            const int columns = 3;
+            var perColumn = (int)Math.Ceiling(rows.Count / (double)columns);
+            var cols = new List<Element>();
+            for (var c = 0; c < columns; c++)
+            {
+                var slice = rows.Skip(c * perColumn).Take(perColumn).ToArray();
+                if (slice.Length > 0) cols.Add(VStack(0, slice));
+            }
+            return ScrollView(HStack(24, cols.ToArray())).Flex(grow: grow);
+        }
+        return ScrollView(VStack(0, rows.ToArray())).Flex(grow: grow);
     }
 
-    private string FormatRow(FileEntry entry, bool selected)
+    private string FormatRow(FileEntry entry)
     {
-        var marker = selected ? "> " : "  ";
         var link = entry.IsReparsePoint ? "  >SYMLINK>" : string.Empty;
         var display = Formatting.DisplayName(entry.Name, _model.Settings.LowerCase);
-        var name = entry.IsDirectory ? $"[{display}]" : display;
+        var name = entry.IsDirectory ? $"📁 {display}" : $"📄 {display}";
         return _model.Settings.ViewDetails switch
         {
-            ViewDetailMode.NameOnly => $"{marker}{name}{link}",
-            ViewDetailMode.PartialDetails => $"{marker}{name}{PartialColumns(entry)}{link}",
-            _ => $"{marker}{name}   {(entry.IsDirectory ? "<DIR>" : Formatting.FormatLong(entry.Size))}   {entry.LastWriteTimeUtc.ToLocalTime():yyyy-MM-dd HH:mm}   {AttributesService.ToLetters(entry)}{link}",
+            ViewDetailMode.NameOnly => $"{name}{link}",
+            ViewDetailMode.PartialDetails => $"{name}{PartialColumns(entry)}{link}",
+            _ => $"{name}   {(entry.IsDirectory ? "<DIR>" : Formatting.FormatLong(entry.Size))}   {entry.LastWriteTimeUtc.ToLocalTime():yyyy-MM-dd HH:mm}   {AttributesService.ToLetters(entry)}{link}",
         };
     }
 

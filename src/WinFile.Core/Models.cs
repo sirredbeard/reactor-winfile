@@ -220,7 +220,7 @@ public sealed class WinFileSettings
     /// <summary>The original's LowerCase display attribute. Display only: names on disk never change case.</summary>
     public LowerCaseMode LowerCase { get; set; } = LowerCaseMode.Off;
     public SortMode Sort { get; set; } = SortMode.Name;
-    public ViewDetailMode ViewDetails { get; set; } = ViewDetailMode.AllDetails;
+    public ViewDetailMode ViewDetails { get; set; } = ViewDetailMode.NameOnly;
     public PaneView Pane { get; set; } = PaneView.TreeAndDirectory;
     /// <summary>The View &gt; By File Type include filter, for example "*.txt;*.md" or "*.*".</summary>
     public string IncludeFilter { get; set; } = "*.*";
@@ -228,7 +228,7 @@ public sealed class WinFileSettings
     public string FontName { get; set; } = "Segoe UI";
     public double FontSize { get; set; } = 11;
     public string LastDirectory { get; set; } = string.Empty;
-    public double SplitPosition { get; set; } = 0.35;
+    public double SplitPosition { get; set; } = 0.3;
     public int? WindowX { get; set; }
     public int? WindowY { get; set; }
     public int? WindowWidth { get; set; }
