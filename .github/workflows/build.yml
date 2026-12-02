@@ -76,6 +76,18 @@ jobs:
           Get-Content self-test-result.txt
           if ((Run-WinFile @('version')) -ne 0) { throw "version verb failed" }
           if ((Run-WinFile @('help')) -ne 0) { throw "help verb failed" }
+          # The GUI itself must start: this launches the real app and passes
+          # only when its main window appears. A build that cannot open a
+          # window fails here instead of shipping.
+          if ((Run-WinFile @('--gui-self-test', 'gui-self-test-result.txt')) -ne 0) { throw "GUI self-test failed" }
+          Get-Content gui-self-test-result.txt
+      - name: Show the published payload
+        shell: pwsh
+        run: |
+          Get-ChildItem "out/${{ matrix.rid }}" -Recurse -File |
+            Measure-Object -Property Length -Sum |
+            Select-Object Count, Sum
+          Get-ChildItem "out/${{ matrix.rid }}" -File | Select-Object Name, Length
       - name: Verify the cross-compiled binary exists
         if: ${{ !matrix.smoke }}
         shell: pwsh

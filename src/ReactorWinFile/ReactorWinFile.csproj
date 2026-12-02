@@ -10,8 +10,15 @@
     <UseWinUI>true</UseWinUI>
     <WindowsPackageType>None</WindowsPackageType>
     <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
-    <!-- One binary per architecture. CI publishes with PublishAot=true for the native build. -->
-    <PublishSingleFile>false</PublishSingleFile>
+    <!-- One binary per architecture: the Windows App SDK single-file recipe
+         for unpackaged, self-contained WinUI apps. PublishSingleFile bundles
+         every dependency into winfile.exe, extracted to a temp directory at
+         first launch; EnableMsixTooling and IncludeAllContentForSelfExtract
+         are required by the SDK's WindowsAppSDKSingleFileVerifyConfiguration
+         check. CI publishes with PublishAot=true for the native build. -->
+    <PublishSingleFile>true</PublishSingleFile>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <EnableMsixTooling>true</EnableMsixTooling>
     <SelfContained>true</SelfContained>
   </PropertyGroup>
   <ItemGroup>
