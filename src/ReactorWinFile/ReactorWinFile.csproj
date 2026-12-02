@@ -16,9 +16,10 @@
          first launch; EnableMsixTooling and IncludeAllContentForSelfExtract
          are required by the SDK's WindowsAppSDKSingleFileVerifyConfiguration
          check. ReadyToRun pre-compiles the IL for startup speed, bundle
-         compression keeps the single file small, and satellite resources are
-         limited to en-US. (Native AOT was dropped: its publish ignores the
-         single-file bundler, leaving the whole runtime loose in a folder.) -->
+         compression and partial trimming keep the single file small, and
+         satellite resources are limited to en-US. (Native AOT was dropped:
+         its publish ignores the single-file bundler, leaving the whole
+         runtime loose in a folder.) -->
     <PublishSingleFile>true</PublishSingleFile>
     <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
     <EnableMsixTooling>true</EnableMsixTooling>
@@ -26,6 +27,8 @@
     <PublishReadyToRun>true</PublishReadyToRun>
     <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
     <SatelliteResourceLanguages>en-US</SatelliteResourceLanguages>
+    <PublishTrimmed>true</PublishTrimmed>
+    <TrimMode>partial</TrimMode>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK.WinUI" />
